@@ -110,6 +110,7 @@ fn main() {
     .include(sci.join("cocoa"))
     .flag("-fobjc-arc")
     .file("native/macos.mm")
+    .file("native/authorized_open.mm")
     .file("native/file_tree.mm")
     .file("native/markdown.mm");
   build.file("native/highlight.cpp").compile("codit");
@@ -117,6 +118,7 @@ fn main() {
   upstream.compile("editor");
   for lib in [
     "Cocoa",
+    "Security",
     "CoreServices",
     "QuartzCore",
     "CoreText",

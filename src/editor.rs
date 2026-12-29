@@ -181,7 +181,10 @@ unsafe extern "C" fn codit_file(
     return report(Err(io::Error::other("文件路径不是有效的 UTF-8")));
   };
   if save {
-    report(document::write(Path::new(path), &editor.text(), bom).map(|_| bom))
+    match document::write(Path::new(path), &editor.text(), bom) {
+      Err(e) if e.raw_os_error() == Some(libc::ECANCELED) => -1,
+      result => report(result.map(|_| bom)),
+    }
   } else if path.is_empty() {
     editor.load(c"");
     0

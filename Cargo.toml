@@ -4,6 +4,7 @@ version = "1.0.0"
 edition = "2024"
 
 [dependencies]
+libc = "0.2"
 pulldown-cmark = { version = "0.13", default-features = false }
 regex = "1"
 tempfile = "3"

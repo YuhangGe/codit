@@ -63,11 +63,19 @@ open build
 | 模块 | 实现与约定 |
 | --- | --- |
 | 编辑器与窗口 | `native/macos.mm` 使用 AppKit 管理菜单、窗口、标签和查找面板。Scintilla 负责文本编辑，`src/editor.rs` 与 `native/editor.h` 连接 Rust 和原生接口。 |
-| 文件与目录 | `src/document.rs` 处理 UTF-8、BOM 和换行符。保存时用同目录临时文件原子替换，保留权限位。`native/file_tree.mm` 使用 FSEvents 合并目录变化，已打开的文本不会自动重载。 |
+| 文件与目录 | `src/document.rs` 处理 UTF-8、BOM 和换行符。保存时直接写入目标文件，保留已有文件的硬链接和符号链接。`native/file_tree.mm` 使用 FSEvents 合并目录变化，已打开的文本不会自动重载。 |
 | 查找替换 | `src/search.rs` 使用 Rust regex。正则模式下 `^` 和 `$` 按行匹配，替换支持 `$0`、`$1`、`$2`、`$$`、`\n` 和 `\t`。查找表达式不支持前后断言和反向引用。 |
 | Markdown | `src/markdown.rs` 用 pulldown-cmark 解析，`native/markdown.mm` 用 AppKit TextKit 排版。编辑停顿 200 毫秒后更新预览，切换标签时取消后台任务。仅加载文档目录及子目录内的相对路径图片，跳过内嵌 HTML。 |
 | 终端命令 | `src/cli.rs` 管理指向应用可执行文件的符号链接。安装时检查登录 Shell 的 PATH，优先采用 `~/.local/bin`，其次为 `/usr/local/bin`，必要时才请求管理员授权。不会改写 Shell 配置或覆盖其他同名命令。 |
 | 主题与高亮 | 深色主题参考 [VS Code Dark 2026](https://github.com/microsoft/vscode/blob/main/extensions/theme-defaults/themes/2026-dark.json)。配色在 `native/dark2026.h`，Lexilla 样式映射在 `native/highlight.cpp`，标识符细分在 `native/identifier_lexer.h`。 |
+
+### 直接写入与授权保存
+
+普通保存和另存为都直接写入目标文件，不创建临时文件。新文件使用排他创建。已有文件先检查文件身份、长度和修改时间，写完新内容后再截掉旧尾部。原地写入不具备原子性，进程中断或磁盘写满时可能留下不完整的内容。
+
+只有打开已有文件时写入权限不足，才由 `native/authorized_open.mm` 通过 Authorization Services 申请解析符号链接后的单文件读写权限。`/usr/libexec/authopen` 用 `-extauth -stdoutpipe -o 2` 返回未截断的文件描述符。授权凭据只经过本地套接字，获取描述符后释放授权。取消时不设置 Scintilla 保存点。
+
+仅授权保存会在内存中保留原内容，写入报错时尝试恢复。测试系统授权时，在临时目录用 `chmod 444` 设置一个已有文本文件，分别验证取消和允许保存，检查原权限和内容。自动化测试使用预先打开的描述符，不弹出系统授权框。
 
 ### 编辑器滚动
 

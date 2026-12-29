@@ -40,6 +40,7 @@ name = "codit"
 version = "1.0.0"
 dependencies = [
  "cc",
+ "libc",
  "pulldown-cmark",
  "regex",
  "tempfile",

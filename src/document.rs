@@ -1,10 +1,13 @@
 use std::{
   ffi::{CStr, CString, c_char},
-  fs,
-  io::{self, BufRead, BufReader, Read, Write},
+  fs::File,
+  io::{self, BufRead, BufReader, Read, Seek, Write},
+  os::unix::{
+    fs::{MetadataExt, OpenOptionsExt},
+    io::FromRawFd,
+  },
   path::Path,
 };
-use tempfile::NamedTempFile;
 
 const BOM: &[u8] = b"\xef\xbb\xbf";
 
@@ -17,7 +20,7 @@ pub fn read(path: &Path) -> io::Result<Document> {
   if !path.metadata()?.is_file() {
     return Ok(Document::Unsupported);
   }
-  let mut reader = BufReader::new(fs::File::open(path)?);
+  let mut reader = BufReader::new(File::open(path)?);
   // Reject common binaries before loading the entire file. A UTF-8 sequence
   // split across the buffer boundary is valid until proven otherwise.
   let prefix = reader.fill_buf()?;
@@ -40,30 +43,106 @@ pub fn read(path: &Path) -> io::Result<Document> {
 }
 
 pub fn write(path: &Path, text: &[u8], bom: bool) -> io::Result<()> {
+  write_with(path, text, bom, authorized_open)
+}
+
+fn write_with(
+  path: &Path,
+  text: &[u8],
+  bom: bool,
+  authorize: impl FnOnce(&Path) -> io::Result<File>,
+) -> io::Result<()> {
   std::str::from_utf8(text).map_err(|_| io::Error::other("文本含无效 UTF-8"))?;
   if text.contains(&0) {
     return Err(io::Error::other("文本中含 NUL 字符"));
   }
-  // Resolve links before atomically replacing the target in its own directory.
-  let target = match path.symlink_metadata() {
-    Ok(_) => path.canonicalize()?,
-    Err(e) if e.kind() == io::ErrorKind::NotFound => path.to_owned(),
+  let original = match path.metadata() {
+    Ok(meta) if meta.is_file() => meta,
+    Ok(_) => return Err(io::Error::other("目标不是普通文件")),
+    Err(e) if e.kind() == io::ErrorKind::NotFound => {
+      // Create only the selected file. Never overwrite a concurrent creation.
+      let mut file = File::options()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)?;
+      return write_contents(&mut file, text, bom);
+    }
     Err(e) => return Err(e),
   };
-  let mut tmp = NamedTempFile::new_in(target.parent().unwrap_or(Path::new(".")))?;
-  if let Ok(meta) = target.metadata() {
-    if meta.permissions().readonly() || !meta.is_file() {
-      return Err(io::Error::other("文件不可写"));
+
+  // Open without truncation so a cancelled prompt or a changed target is harmless.
+  let target = path.canonicalize()?;
+  let (mut file, authorized) = match File::options()
+    .write(true)
+    .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+    .open(&target)
+  {
+    Ok(file) => (file, false),
+    Err(e) if e.kind() == io::ErrorKind::PermissionDenied => (authorize(&target)?, true),
+    Err(e) => return Err(e),
+  };
+  for meta in [file.metadata()?, path.metadata()?] {
+    if meta.dev() != original.dev()
+      || meta.ino() != original.ino()
+      || meta.len() != original.len()
+      || meta.modified()? != original.modified()?
+    {
+      return Err(io::Error::other("保存期间文件已变化，请重新检查文件。"));
     }
-    tmp.as_file().set_permissions(meta.permissions())?;
   }
-  if bom {
-    tmp.write_all(BOM)?;
+  if !authorized {
+    return write_contents(&mut file, text, bom);
   }
-  tmp.write_all(text)?;
-  tmp.as_file().sync_all()?;
-  tmp.persist(target)?;
+
+  // Keep a rollback copy in memory only for privileged writes.
+  let mut backup = Vec::new();
+  file.read_to_end(&mut backup)?;
+  file.rewind()?;
+  if let Err(error) = write_contents(&mut file, text, bom) {
+    if file
+      .rewind()
+      .and_then(|()| write_contents(&mut file, &backup, false))
+      .is_err()
+    {
+      return Err(io::Error::other(format!(
+        "保存失败且无法恢复原文件，请另存为。{error}"
+      )));
+    }
+    return Err(error);
+  }
   Ok(())
+}
+
+fn write_contents(file: &mut File, text: &[u8], bom: bool) -> io::Result<()> {
+  if bom {
+    file.write_all(BOM)?;
+  }
+  file.write_all(text)?;
+  // Trim any old tail only after all new bytes have been written.
+  let end = file.stream_position()?;
+  file.set_len(end)?;
+  file.sync_all()
+}
+
+fn authorized_open(path: &Path) -> io::Result<File> {
+  unsafe extern "C" {
+    fn codit_authorized_open(path: *const c_char) -> i32;
+  }
+  let name = CString::new(
+    path
+      .to_str()
+      .ok_or_else(|| io::Error::other("文件路径不是有效的 UTF-8"))?,
+  )?;
+  match unsafe { codit_authorized_open(name.as_ptr()) } {
+    -2 => Err(io::Error::from_raw_os_error(libc::ECANCELED)),
+    -1 => Err(io::Error::other(format!(
+      "未能取得写入权限，无法保存“{}”。",
+      path.display()
+    ))),
+    // authopen transferred ownership of this non-truncating descriptor.
+    fd => Ok(unsafe { File::from_raw_fd(fd) }),
+  }
 }
 
 fn language(path: &Path) -> &'static CStr {
@@ -114,6 +193,8 @@ unsafe extern "C" fn codit_language(path: *const c_char) -> *const c_char {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use std::fs;
+  use std::os::unix::fs::{PermissionsExt, symlink};
 
   #[test]
   fn shell_config_and_dart_languages() {
@@ -181,10 +262,25 @@ mod tests {
     }
   }
 
+  #[test]
+  fn direct_save_keeps_hard_links_and_removes_old_tail() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config");
+    let alias = dir.path().join("alias");
+    write(&path, b"long original text", false).unwrap();
+    fs::hard_link(&path, &alias).unwrap();
+    let inode = path.metadata().unwrap().ino();
+    write(&path, b"new", true).unwrap();
+    assert_eq!(path.metadata().unwrap().ino(), inode);
+    assert_eq!(fs::read(&alias).unwrap(), b"\xef\xbb\xbfnew");
+    write(&path, b"", false).unwrap();
+    assert_eq!(alias.metadata().unwrap().len(), 0);
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+  }
+
   #[cfg(unix)]
   #[test]
   fn saving_through_link_preserves_link_and_mode() {
-    use std::os::unix::fs::{PermissionsExt, symlink};
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("script");
     let link = dir.path().join("link");
@@ -195,5 +291,83 @@ mod tests {
     assert!(link.is_symlink());
     assert_eq!(fs::read(path).unwrap(), b"new");
     assert_eq!(link.metadata().unwrap().permissions().mode() & 0o777, 0o750);
+  }
+
+  #[test]
+  fn authorized_save_preserves_identity_permissions_and_encoding() {
+    if unsafe { libc::geteuid() } == 0 {
+      return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("hosts 测试'");
+    let link = dir.path().join("link");
+    fs::write(&path, "old contents with a longer tail").unwrap();
+    symlink(&path, &link).unwrap();
+    // Retain an open descriptor to stand in for authopen without a GUI prompt.
+    let file = File::options().read(true).write(true).open(&path).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).unwrap();
+    let before = path.metadata().unwrap();
+    let mut prompted = false;
+    write_with(&link, b"new\r\n", true, |requested| {
+      prompted = true;
+      assert_eq!(requested, path.canonicalize().unwrap());
+      Ok(file)
+    })
+    .unwrap();
+    assert!(prompted && link.is_symlink());
+    let after = path.metadata().unwrap();
+    assert_eq!(after.ino(), before.ino());
+    assert_eq!(after.mode(), before.mode());
+    assert_eq!(fs::read(link).unwrap(), b"\xef\xbb\xbfnew\r\n");
+  }
+
+  #[test]
+  fn cancelled_or_stale_authorization_never_overwrites() {
+    if unsafe { libc::geteuid() } == 0 {
+      return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("hosts");
+    fs::write(&path, "old").unwrap();
+    let file = File::options().read(true).write(true).open(&path).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).unwrap();
+    let cancelled = write_with(&path, b"new", false, |_| {
+      Err(io::Error::from_raw_os_error(libc::ECANCELED))
+    })
+    .unwrap_err();
+    assert_eq!(cancelled.raw_os_error(), Some(libc::ECANCELED));
+    assert_eq!(fs::read(&path).unwrap(), b"old");
+    let moved = dir.path().join("moved");
+    let result = write_with(&path, b"new", false, |_| {
+      fs::rename(&path, &moved)?;
+      fs::write(&path, "other")?;
+      Ok(file)
+    });
+    assert!(result.is_err());
+    assert_eq!(fs::read(moved).unwrap(), b"old");
+    assert_eq!(fs::read(path).unwrap(), b"other");
+  }
+
+  #[test]
+  fn authorization_requires_an_existing_unwritable_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("hosts");
+    let never = |_: &Path| -> io::Result<File> { panic!("unexpected authorization") };
+    write_with(&path, b"ordinary", false, never).unwrap();
+    assert!(write_with(dir.path(), b"invalid", false, never).is_err());
+    assert!(write_with(&path, b"\0", false, never).is_err());
+    if unsafe { libc::geteuid() } == 0 {
+      return;
+    }
+    fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o555)).unwrap();
+    let direct = write_with(&path, b"", false, never);
+    let new_file = write_with(&dir.path().join("new"), b"new", false, never);
+    fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    direct.unwrap();
+    assert!(fs::read(&path).unwrap().is_empty());
+    assert_eq!(
+      new_file.unwrap_err().kind(),
+      io::ErrorKind::PermissionDenied
+    );
   }
 }

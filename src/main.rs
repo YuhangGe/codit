@@ -11,8 +11,12 @@ use std::{
 };
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn codit_icon_font(len: *mut usize) -> *const u8 {
-  let bytes = include_bytes!("../assets/codicons.ttf");
+unsafe extern "C" fn codit_icon_font(seti: bool, len: *mut usize) -> *const u8 {
+  let bytes: &[u8] = if seti {
+    include_bytes!("../assets/seti.woff")
+  } else {
+    include_bytes!("../assets/codicons.ttf")
+  };
   unsafe { *len = bytes.len() };
   bytes.as_ptr()
 }

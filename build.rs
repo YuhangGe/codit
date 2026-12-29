@@ -12,12 +12,13 @@ fn run(command: &mut Command) {
   assert!(status.success(), "{command:?} exited with {status}");
 }
 
-// Apply the scrolling changes to build copies so vendor/ matches the upstream sources.
-fn scroll_sources(sci: &Path, out: &Path) -> HashMap<PathBuf, PathBuf> {
+// Apply the macOS patches to build copies so vendor/ matches the upstream sources.
+fn patched_sources(sci: &Path, out: &Path) -> HashMap<PathBuf, PathBuf> {
   let mut copies = HashMap::new();
-  let staged = out.join("scroll");
+  let staged = out.join("scintilla");
   for file in [
     "src/Editor.cxx",
+    "cocoa/PlatCocoa.mm",
     "cocoa/ScintillaView.mm",
     "cocoa/ScintillaCocoa.mm",
   ] {
@@ -27,13 +28,18 @@ fn scroll_sources(sci: &Path, out: &Path) -> HashMap<PathBuf, PathBuf> {
     fs::copy(&src, &dst).unwrap();
     copies.insert(src, dst);
   }
-  run(
-    Command::new("/usr/bin/patch")
-      .args(["-f", "-s", "-F0", "-p1", "-d"])
-      .arg(&staged)
-      .arg("-i")
-      .arg(fs::canonicalize("native/scintilla-scroll.patch").unwrap()),
-  );
+  for patch in [
+    "native/scintilla-scroll.patch",
+    "native/scintilla-colors.patch",
+  ] {
+    run(
+      Command::new("/usr/bin/patch")
+        .args(["-f", "-s", "-F0", "-p1", "-d"])
+        .arg(&staged)
+        .arg("-i")
+        .arg(fs::canonicalize(patch).unwrap()),
+    );
+  }
   copies
 }
 
@@ -93,7 +99,7 @@ fn main() {
     build.define("CODIT_DEBUG", None);
   }
   upstream.warnings(false);
-  let patched = scroll_sources(sci, &out);
+  let patched = patched_sources(sci, &out);
   sources(&mut upstream, &sci.join("src"), "cxx", &patched);
   sources(&mut upstream, &lex.join("lexlib"), "cxx", &patched);
   for name in [

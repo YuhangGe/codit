@@ -70,8 +70,10 @@ static constexpr CGFloat arrowPadding = 5;
 - (NSRect)frameOfCellAtColumn:(NSInteger)column row:(NSInteger)row {
     NSRect frame = [super frameOfCellAtColumn:column row:row];
     if (column == 0 && !NSIsEmptyRect(frame)) {
-        frame.origin.x += 2 * arrowPadding;
-        frame.size.width = MAX(0, frame.size.width - 2 * arrowPadding);
+        FileNode *node = [self itemAtRow:row];
+        CGFloat inset = 2 * arrowPadding - (node.directory ? 0 : FileIconAdvance);
+        frame.origin.x += inset;
+        frame.size.width = MAX(0, frame.size.width - inset);
     }
     return frame;
 }

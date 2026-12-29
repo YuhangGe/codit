@@ -56,7 +56,7 @@ open build
 
 输出路径为 `build/Codit-<版本>-<架构>.dmg`。版本来自 `Cargo.toml`，架构取自实际可执行文件。`build/` 和 `target/` 都由 Git 忽略。
 
-发布前挂载镜像，检查 Codit 和「应用程序」快捷方式。将应用复制到本地后启动，验证图标、指针、文件打开和 CLI 安装。检查 `Contents/Resources/`，确认未重复携带图标字体、完整图标集合或 npm 包。
+发布前挂载镜像，检查 Codit 和「应用程序」快捷方式。将应用复制到本地后启动，验证图标、指针、文件打开和 CLI 安装。检查 `Contents/Resources/`，确认字体只嵌入可执行文件一次，未附带额外的字体副本、SVG 集合或 npm 包。
 
 ## 代码结构
 
@@ -68,6 +68,14 @@ open build
 | Markdown | `src/markdown.rs` 用 pulldown-cmark 解析，`native/markdown.mm` 用 AppKit TextKit 排版。编辑停顿 200 毫秒后更新预览，切换标签时取消后台任务。仅加载文档目录及子目录内的相对路径图片，跳过内嵌 HTML。 |
 | 终端命令 | `src/cli.rs` 管理指向应用可执行文件的符号链接。安装时检查登录 Shell 的 PATH，优先采用 `~/.local/bin`，其次为 `/usr/local/bin`，必要时才请求管理员授权。不会改写 Shell 配置或覆盖其他同名命令。 |
 | 主题与高亮 | 深色主题参考 [VS Code Dark 2026](https://github.com/microsoft/vscode/blob/main/extensions/theme-defaults/themes/2026-dark.json)。配色在 `native/dark2026.h`，Lexilla 样式映射在 `native/highlight.cpp`，标识符细分在 `native/identifier_lexer.h`。 |
+
+### 字体与高亮
+
+macOS 编辑区直接使用系统自带的 Menlo Regular，字号 18 pt，行高 27 pt。通过 `SCI_SETFONTQUALITY` 设置 `SC_EFF_QUALITY_LCD_OPTIMIZED`，让 Scintilla 的 Cocoa 后端为正文和行号启用字体平滑。无需随应用分发 Menlo。文件树、标签页、面包屑和查找输入框使用 13 pt 系统字体，文件树行高 22 pt，状态栏字号 12 pt。
+
+Dark 2026 的部分细分颜色继承自 Dark+。构建时对 Scintilla 的 Cocoa 绘制代码应用 `native/scintilla-colors.patch`，让文字和 AppKit 界面共用 sRGB 色值。升级后用 `native/macos.mm` 核对头文件、类型、参数、数字和控制流的颜色。
+
+`IdentifierLexer` 只给词法器判为运算符的括号分层着色，按行缓存起始嵌套深度，避免增量着色时重新扫描文件开头。标识符分类依据词法和相邻字符，无法覆盖 VS Code 的全部语义高亮。
 
 ### 直接写入与授权保存
 
@@ -94,13 +102,25 @@ mkdir -p target
 iconutil -c iconset assets/Codit.icns -o target/Codit.iconset
 ```
 
-### 界面图标
+### 文件图标
 
-界面使用 [Microsoft Codicons](https://github.com/microsoft/vscode-codicons) 的 TrueType 字体子集。裁剪可以减少包体和首次加载开销。当前 26 个图标合计约 5.7 KiB，唯一额外字形是字体必需的 `.notdef`。只打包源码实际引用的字形，不引入完整字体、SVG 集合、WebView 或运行时下载。
+文件树、标签页、面包屑共用 VS Code 的 [Seti](https://github.com/microsoft/vscode/tree/main/extensions/theme-seti) 深色文件图标。完整的 `assets/seti.woff` 约 36.4 KiB，保留全部字形，覆盖 Codit 尚未提供词法高亮的文件类型。目录只显示展开箭头和名称，工具栏的打开目录按钮继续使用 Codicons。
 
-Rust 在 `src/main.rs` 中通过 `include_bytes!` 嵌入字体。AppKit 的 `codicon()` 使用 Core Text 私有加载，按码点缓存 1× 和 2× 的模板图像，按钮和目录行复用图像并按主题着色。不要注册系统字体或为每个目录行重复绘制字形。
+`scripts/import-seti.py` 从 VS Code 1.151.1 自带的 Seti 主题和内置语言声明生成 `native/seti.h`，同时复制字体。脚本校验字体和主题 JSON 的 SHA-256。更新时执行下方命令并一起提交脚本、头文件和字体。常规构建与运行无需安装 VS Code。升级来源版本时复核映射、摘要和 [Seti 许可](THIRD_PARTY_LICENSES.txt)。
 
-**增删图标时**，在 `native/macos.mm` 中显式引用 `Icons::名称`。名称取自官方 CSS 类，去掉 `codicon-` 前缀，再把连字符换成下划线。例如 `codicon-folder-opened` 对应 `Icons::folder_opened`。如果引用移入新文件或新增平台，将对应源文件加入 [裁剪脚本](scripts/subset-icons.py) 的扫描范围，取所有实际引用的合集。
+```sh
+python3 scripts/import-seti.py "/Applications/Visual Studio Code.app"
+```
+
+匹配时忽略大小写，先查文件名和通配规则，再从最长的复合后缀开始尝试，未匹配时使用 Seti 默认图标。图标按字形和颜色缓存，避免 `.mm` 与 `.cpp` 等同形异色的图标互相影响。新增文件类型时优先核对映射，无须为图标增加词法器。
+
+### 工具栏和操作图标
+
+按钮和面包屑分隔符使用 [Microsoft Codicons](https://github.com/microsoft/vscode-codicons) 的 TrueType 字体子集。裁剪可以减少包体和首次加载开销。当前 19 个图标合计约 4.1 KiB，唯一额外字形是字体必需的 `.notdef`。Codicons 只打包源码实际引用的字形。
+
+Rust 在 `src/main.rs` 中通过 `include_bytes!` 嵌入两种字体。AppKit 的 `iconImage()` 使用 Core Text 私有加载，按需生成并缓存 1× 和 2× 图像。Codicons 使用模板图像按主题着色，Seti 保留原色。不要注册系统字体或为每个目录行重复绘制字形。
+
+**增删 Codicons 时**，在 `native/macos.mm` 中显式引用 `Icons::名称`。名称取自官方 CSS 类，去掉 `codicon-` 前缀，再把连字符换成下划线。例如 `codicon-folder-opened` 对应 `Icons::folder_opened`。如果引用移入新文件或新增平台，将对应源文件加入 [裁剪脚本](scripts/subset-icons.py) 的扫描范围，取所有实际引用的合集。
 
 ```sh
 python3 -m venv target/icons-venv

@@ -1,0 +1,8 @@
+--- a/cocoa/PlatCocoa.mm
++++ b/cocoa/PlatCocoa.mm
+@@ -1261 +1261 @@
+-	CGColorRef color = CGColorCreateGenericRGB(fore.GetRedComponent(),
++	CGColorRef color = CGColorCreateSRGB(fore.GetRedComponent(),
+@@ -1378 +1378 @@
+-	CGColorRef color = CGColorCreateGenericRGB(fore.GetRedComponent(),
++	CGColorRef color = CGColorCreateSRGB(fore.GetRedComponent(),

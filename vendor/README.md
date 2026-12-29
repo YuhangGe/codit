@@ -18,7 +18,7 @@
 
 1. 从 [Scintilla](https://www.scintilla.org/ScintillaDownload.html) 和 [Lexilla](https://www.scintilla.org/LexillaDownload.html) 的发布页核对版本。下载源码包到临时目录，用 `shasum -a 256` 核对并记录摘要。
 2. 按上面的收录范围从新的解压目录替换两套源码，清理上游已移除的文件。检查版本、许可证、编译标准和系统版本要求。
-3. 检查 `native/scintilla-scroll.patch`。构建脚本只对 `OUT_DIR/scroll/` 下的副本应用补丁，保留这里的上游原文。同步更新本页和[开发指南](../DEVELOPMENT.md#运行)中的版本信息。
+3. 检查 `native/scintilla-scroll.patch` 和 `native/scintilla-colors.patch`。构建脚本只对 `OUT_DIR/scintilla/` 下的副本应用补丁，保留这里的上游原文。同步更新本页和[开发指南](../DEVELOPMENT.md#运行)中的版本信息。
 4. 在已缓存 Rust 依赖的环境下，从项目根目录用独立的构建目录验证离线测试和打包。AppKit 测试需要 macOS 桌面会话。
 
 ```sh

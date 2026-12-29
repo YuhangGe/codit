@@ -25,4 +25,15 @@ constexpr int variable = 0xffa657;
 constexpr int tag = 0x7ee787;
 constexpr int identifier = 0xc9d1d9;
 constexpr int invalid = 0xffa198;
+
+// More specific scopes inherited from Dark+ and the dark bracket palette.
+constexpr int control = 0xc586c0;
+constexpr int storage = 0x569cd6;
+constexpr int type = 0x4ec9b0;
+constexpr int number = 0xb5cea8;
+constexpr int punctuation = 0xd4d4d4;
+constexpr int bracket1 = 0xffd700;
+constexpr int bracket2 = 0xda70d6;
+constexpr int bracket3 = 0x179fff;
+constexpr int indentGuide = 0x343536; // #8384854d over the editor background
 }

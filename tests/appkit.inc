@@ -6,10 +6,29 @@
     CHECK(current.view.scrollView.horizontalScrollElasticity == NSScrollElasticityNone);
     CHECK(current.view.scrollView.verticalScrollElasticity == NSScrollElasticityNone);
     CHECK(current->editor.send(SCI_GETFIRSTVISIBLELINE) == 0);
+    CHECK(current->editor.send(SCI_STYLEGETSIZE, STYLE_DEFAULT) == 18);
+    CHECK(current->editor.send(SCI_GETFONTQUALITY) == SC_EFF_QUALITY_LCD_OPTIMIZED);
+    CHECK(current->editor.send(SCI_TEXTHEIGHT) == 27);
+    CHECK(tree.rowHeight == 22 && current.title.font.pointSize == 13);
+    CHECK(query.font.pointSize == 13 && status.font.pointSize == 12);
     CHECK(current->editor.send(SCI_GETSTYLEAT, 0) == 6); // SCE_RUST_WORD
     CHECK(current->editor.send(SCI_STYLEGETBACK, STYLE_DEFAULT) == 0x141312);
     CHECK(current->editor.send(SCI_STYLEGETFORE, 6) == 0x727bff);
-    CHECK(codicon(Icons::file) != nil && codicon(Icons::file) == codicon(Icons::file));
+    CHECK(codicon(Icons::save) != nil && codicon(Icons::save) == codicon(Icons::save));
+    NSImage *rustIcon = fileIcon(@"main.rs");
+    CHECK(rustIcon && !rustIcon.isTemplate && rustIcon.representations.count == 2);
+    CHECK(fileIcon(@"/src/lib.RS") == rustIcon && current.title.image == rustIcon);
+    CHECK([(NSImageView *)crumbLine.subviews.firstObject image] == rustIcon);
+    CHECK([(NSTableCellView *)[tree viewAtColumn:0 row:0 makeIfNecessary:YES] imageView].image == rustIcon);
+    CHECK(fileSymbol(@"edit.cpp").code == fileSymbol(@"view.mm").code);
+    CHECK(fileSymbol(@"edit.cpp").color == 0x519aba && fileSymbol(@"view.mm").color == 0xcbcb41);
+    CHECK(fileIcon(@"edit.cpp") != fileIcon(@"view.mm"));
+    CHECK(fileSymbol(@"edit.h").color == 0xa074c4);
+    CHECK(fileIcon(@"README.md") != fileIcon(@"other.md"));
+    CHECK(fileIcon(@"spec.test.ts") != fileIcon(@"spec.ts"));
+    CHECK(fileIcon(@".zshrc") == fileIcon(@"test.sh"));
+    CHECK(fileIcon(@"Dockerfile.dev") == fileIcon(@"Dockerfile"));
+    CHECK(fileIcon(@"unknown.codit_test") == fileIcon(@"") && fileIcon(@"") != nil);
     // Small trackpad deltas must survive adjustment, crossing a line boundary,
     // and the scrollbar update triggered when a newly visible line is wider.
     {
@@ -97,6 +116,13 @@ let cstr = c"native";
     probe.send(SCI_DELETERANGE, sample.find('('), 2);
     probe.send(SCI_COLOURISE, 0, -1);
     CHECK(matches("value", Dark2026::literal));
+    load("Rust", "fn f() {\n    let s = \"}\"; // }\n    call([1]);\n}");
+    probe.send(SCI_COLOURISE, probe.send(SCI_POSITIONFROMLINE, 2), -1);
+    CHECK(matches("([", Dark2026::bracket2) && matches("[1", Dark2026::bracket3));
+    probe.send(SCI_DELETERANGE, sample.find('{'), 1);
+    sample.erase(sample.find('{'), 1);
+    probe.send(SCI_COLOURISE, probe.send(SCI_GETENDSTYLED), -1);
+    CHECK(matches("([", Dark2026::bracket1) && matches("[1", Dark2026::bracket2));
     load("Python", "class Person:\n    def show(self):\n        return f'hello {self.name.upper()}'\n");
     CHECK(matches("Person", Dark2026::variable) && matches("show", Dark2026::function));
     CHECK(matches("hello", Dark2026::string) && matches("name", Dark2026::literal));
@@ -125,14 +151,28 @@ class Greeter {
     CHECK(matches("Greeter", Dark2026::variable) && matches("override", Dark2026::tag));
     CHECK(matches("String", Dark2026::variable) && matches("toString", Dark2026::function));
     CHECK(matches("hello", Dark2026::string) && matches("name", Dark2026::variable));
-    CHECK(matches("1", Dark2026::literal) && matches("$raw", Dark2026::string));
+    CHECK(matches("1", Dark2026::number) && matches("$raw", Dark2026::string));
     load("Dart", "final text = '${format(\n  value\n)}';\n");
     CHECK(matches("format", Dark2026::function));
     probe.send(SCI_COLOURISE, sample.find("  value"), -1);
     CHECK(matches("format", Dark2026::function));
     load("C/C++", "constexpr size_t size = 1; // TODO: check()\n");
-    CHECK(matches("constexpr", Dark2026::keyword) && matches("size_t", Dark2026::variable));
+    CHECK(matches("constexpr", Dark2026::keyword) && matches("size_t", Dark2026::keyword));
     CHECK(matches("check", Dark2026::comment));
+    load("Objective-C", R"objc(#include <algorithm>
+#import <Cocoa/Cocoa.h>
+static NSColor *rgb(int c) {
+    // }
+    if (c) return [NSColor colorWithRed:((c >> 16) & 255)];
+})objc");
+    CHECK(matches("#include", Dark2026::control) && matches("<algorithm>", Dark2026::string));
+    CHECK(matches("<Cocoa/Cocoa.h>", Dark2026::string));
+    CHECK(matches("static", Dark2026::storage) && matches("NSColor", Dark2026::type));
+    CHECK(matches("rgb", Dark2026::function) && matches("c) {", Dark2026::variable));
+    CHECK(matches("return", Dark2026::control) && matches("16", Dark2026::number));
+    CHECK(matches("{", Dark2026::bracket1) && matches("[NSColor", Dark2026::bracket2));
+    CHECK(matches("((c", Dark2026::bracket3) && matches("(c >>", Dark2026::bracket1));
+    CHECK(matches(")]", Dark2026::bracket3));
     load("SQL", "SELECT COUNT(*) FROM `users` WHERE active = TRUE;");
     CHECK(matches("COUNT", Dark2026::function) && matches("TRUE", Dark2026::literal));
     load("HTML", "<script>const greeting = 'hi';</script>");
@@ -267,6 +307,40 @@ class Greeter {
     CHECK(!tabs.count && bar.hidden);
     [addButton performClick:nil];
     CHECK(tabs.count == 1 && current->editor.path.empty() && saveButton.enabled && findButton.enabled);
+    {
+        Editor &editor = current->editor;
+        auto backspace = [&](NSEventModifierFlags flags) {
+            return [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+                modifierFlags:flags timestamp:NSProcessInfo.processInfo.systemUptime
+                windowNumber:window.windowNumber context:nil characters:@"\x7f"
+                charactersIgnoringModifiers:@"\x7f" isARepeat:NO keyCode:51];
+        };
+        auto deleteLine = [&](NSInteger pos, NSString *expected) {
+            NSString *before = current.view.string;
+            editor.send(SCI_GOTOPOS, pos);
+            [NSApp sendEvent:backspace(NSEventModifierFlagCommand)];
+            CHECK([current.view.string isEqual:expected]);
+            editor.send(SCI_UNDO);
+            CHECK([current.view.string isEqual:before]);
+        };
+        editor.send(SCI_SETTEXT, 0, reinterpret_cast<intptr_t>("one\r\ntwo words\r\nlast"));
+        deleteLine(1, @"two words\r\nlast");
+        deleteLine(7, @"one\r\nlast");
+        deleteLine(18, @"one\r\ntwo words");
+        editor.send(SCI_GOTOPOS, 14);
+        [current.view.content keyDown:backspace(NSEventModifierFlagOption)];
+        CHECK([current.view.string isEqual:@"one\r\ntwo \r\nlast"]);
+        editor.send(SCI_SETTEXT, 0, reinterpret_cast<intptr_t>("one\n"));
+        deleteLine(4, @"one");
+        editor.send(SCI_SETTEXT, 0, reinterpret_cast<intptr_t>("single"));
+        deleteLine(3, @"");
+        [self showFind:nil];
+        CHECK(query.currentEditor && ![self canDeleteCurrentLine]);
+        [NSApp sendEvent:backspace(NSEventModifierFlagCommand)];
+        CHECK([current.view.string isEqual:@"single"]);
+        [self cancelOperation:nil];
+        editor.send(SCI_SETSAVEPOINT);
+    }
     [current.close performClick:nil];
     CHECK(!current && !tabs.count);
     clickRow(2);
@@ -325,6 +399,11 @@ class Greeter {
     CHECK(tree.selectedRow == 4 && [tree itemAtRow:4] == selected);
     FileNode *directory = [tree itemAtRow:0];
     CHECK([directory.path isEqual:folder]);
+    NSTableCellView *folderRow = [tree viewAtColumn:0 row:0 makeIfNecessary:YES];
+    NSTableCellView *fileRow = [tree viewAtColumn:0 row:1 makeIfNecessary:YES];
+    CHECK(!folderRow.imageView && fileRow.imageView.image);
+    CHECK(NSMinX([folderRow.textField convertRect:folderRow.textField.bounds toView:tree]) ==
+          NSMinX([fileRow.textField convertRect:fileRow.textField.bounds toView:tree]));
     [tree expandItem:directory];
     NSString *newFile = [folder stringByAppendingPathComponent:@"newFile.txt"];
     NSString *renamed = [folder stringByAppendingPathComponent:@"renamed.txt"];

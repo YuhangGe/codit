@@ -22,13 +22,15 @@ void Editor::highlight() {
     send(SCI_SETSCROLLWIDTH, 1);
     send(SCI_SETSCROLLWIDTHTRACKING, true);
     send(SCI_SETMARGINWIDTHN, 1, 0);
-    send(SCI_SETMARGINLEFT, 0, 10);
+    send(SCI_SETMARGINLEFT, 0, 22);
 #ifdef _WIN32
     const char *font = "Consolas";
     send(SCI_STYLESETSIZE, STYLE_DEFAULT, 12);
 #else
     const char *font = "Menlo";
-    send(SCI_STYLESETSIZE, STYLE_DEFAULT, 14);
+    // Scintilla's Cocoa backend enables font smoothing for this mode.
+    send(SCI_SETFONTQUALITY, SC_EFF_QUALITY_LCD_OPTIMIZED);
+    send(SCI_STYLESETSIZE, STYLE_DEFAULT, 18);
 #endif
     send(SCI_STYLESETFONT, STYLE_DEFAULT, reinterpret_cast<intptr_t>(font));
     send(SCI_STYLESETBACK, STYLE_DEFAULT, colour(background));
@@ -36,17 +38,20 @@ void Editor::highlight() {
     send(SCI_STYLECLEARALL);
     send(SCI_STYLESETFORE, STYLE_LINENUMBER, colour(lineNumber));
     send(SCI_STYLESETBACK, STYLE_LINENUMBER, colour(background));
-    send(SCI_SETMARGINWIDTHN, 0, send(SCI_TEXTWIDTH, STYLE_LINENUMBER,
+    send(SCI_SETMARGINWIDTHN, 0, 5 + send(SCI_TEXTWIDTH, STYLE_LINENUMBER,
         reinterpret_cast<intptr_t>(send(SCI_GETLINECOUNT) >= 10000 ? "_999999_" : "_9999_")));
     send(SCI_SETSELECTIONLAYER, SC_LAYER_UNDER_TEXT);
     send(SCI_SETELEMENTCOLOUR, SC_ELEMENT_SELECTION_BACK, colour(Dark2026::selection) | 0xdd000000u);
-    send(SCI_SETELEMENTCOLOUR, SC_ELEMENT_SELECTION_INACTIVE_BACK, colour(Dark2026::selection) | 0x90000000u);
+    send(SCI_SETELEMENTCOLOUR, SC_ELEMENT_SELECTION_INACTIVE_BACK, colour(Dark2026::selection) | 0x60000000u);
     send(SCI_SETCARETFORE, colour(foreground));
     send(SCI_SETCARETWIDTH, 2);
     send(SCI_SETCARETLINEVISIBLE, true);
     send(SCI_SETCARETLINEBACK, colour(currentLine));
+    // Menlo 18 measures 21 points on Cocoa. Match the 27-point VS Code line.
     send(SCI_SETEXTRAASCENT, 3);
     send(SCI_SETEXTRADESCENT, 3);
+    send(SCI_STYLESETFORE, STYLE_INDENTGUIDE, colour(indentGuide));
+    send(SCI_SETINDENTATIONGUIDES, SC_IV_REAL);
 
     auto style = [&](int rgb, std::initializer_list<int> ids) {
         for (int id : ids) send(SCI_STYLESETFORE, id, colour(rgb));
@@ -57,14 +62,22 @@ void Editor::highlight() {
     auto property = [&](const char *key, const char *value = "1") {
         send(SCI_SETPROPERTY, reinterpret_cast<uintptr_t>(key), reinterpret_cast<intptr_t>(value));
     };
+    const std::string_view lang(language);
+    const bool native = lang == "C/C++" || lang == "Objective-C";
     auto lexer = [&](const LexerModule &module, const char *keywords = "") {
-        bool refine = &module == &lmRust || &module == &lmCPP || &module == &lmPython || &module == &lmDart;
-        auto *instance = refine ? new IdentifierLexer(module) : module.Create();
+        bool refine = &module == &lmRust || &module == &lmCPP ||
+                      &module == &lmPython || &module == &lmDart || &module == &lmJSON;
+        auto *instance = refine ? new IdentifierLexer(module, native) : module.Create();
         send(SCI_SETILEXER, 0, reinterpret_cast<intptr_t>(instance));
         if (*keywords) words(0, keywords);
         if (refine) {
             style(function, {IdentifierLexer::Call});
-            style(variable, {IdentifierLexer::Type});
+            style(native ? type : variable, {IdentifierLexer::Type});
+            style(control, {IdentifierLexer::Control});
+            style(variable, {IdentifierLexer::Parameter});
+            style(bracket1, {IdentifierLexer::Bracket1});
+            style(bracket2, {IdentifierLexer::Bracket2});
+            style(bracket3, {IdentifierLexer::Bracket3});
             style(literal, {IdentifierLexer::Field, IdentifierLexer::Constant});
             style(tag, {IdentifierLexer::Attribute});
         }
@@ -76,7 +89,6 @@ void Editor::highlight() {
     const char *jsTypes =
         "Array ArrayBuffer BigInt Boolean Date Error Function Map Math Number Object Promise Proxy RegExp Set "
         "String Symbol URL WeakMap WeakSet JSON Intl";
-    std::string_view lang(language);
     if (lang == "Rust") {
         lexer(lmRust,
             "as async await break const continue crate dyn else enum extern fn for if impl in let loop match "
@@ -86,7 +98,8 @@ void Editor::highlight() {
         words(2, "bool char f32 f64 i8 i16 i32 i64 i128 isize str u8 u16 u32 u64 u128 usize");
         words(3, "Self Box String Vec Option Result");
         style(keyword, {SCE_RUST_WORD});
-        style(literal, {SCE_RUST_WORD2, SCE_RUST_WORD3, SCE_RUST_NUMBER});
+        style(number, {SCE_RUST_NUMBER});
+        style(literal, {SCE_RUST_WORD2, SCE_RUST_WORD3});
         style(variable, {SCE_RUST_WORD4});
         style(function, {SCE_RUST_MACRO});
         style(tag, {SCE_RUST_LIFETIME});
@@ -110,7 +123,8 @@ void Editor::highlight() {
         style(variable, {SCE_P_CLASSNAME});
         style(function, {SCE_P_DEFNAME});
         style(identifier, {SCE_P_IDENTIFIER});
-        style(literal, {SCE_P_NUMBER, SCE_P_WORD2, SCE_P_ATTRIBUTE});
+        style(number, {SCE_P_NUMBER});
+        style(literal, {SCE_P_WORD2, SCE_P_ATTRIBUTE});
         style(invalid, {SCE_P_STRINGEOL});
         style(string, {SCE_P_STRING, SCE_P_CHARACTER, SCE_P_TRIPLE, SCE_P_TRIPLEDOUBLE, SCE_P_FSTRING,
             SCE_P_FCHARACTER, SCE_P_FTRIPLE, SCE_P_FTRIPLEDOUBLE});
@@ -124,7 +138,8 @@ void Editor::highlight() {
         words(3, "bool double dynamic int num BigInt DateTime Duration Function Future FutureOr Iterable "
                  "List Map Never Null Object Record RegExp Set Stream String StringBuffer Symbol Type Uri");
         style(keyword, {SCE_DART_KW_PRIMARY});
-        style(literal, {SCE_DART_KW_SECONDARY, SCE_DART_NUMBER, SCE_DART_ESCAPECHAR,
+        style(number, {SCE_DART_NUMBER});
+        style(literal, {SCE_DART_KW_SECONDARY, SCE_DART_ESCAPECHAR,
             SCE_DART_SYMBOL_IDENTIFIER, SCE_DART_SYMBOL_OPERATOR});
         style(variable, {SCE_DART_KW_TYPE, SCE_DART_IDENTIFIER_STRING, SCE_DART_OPERATOR_STRING});
         style(tag, {SCE_DART_METADATA, SCE_DART_KEY});
@@ -139,7 +154,8 @@ void Editor::highlight() {
         lexer(lmJSON, "true false null");
         property("lexer.json.allow.comments");
         property("lexer.json.escape.sequence");
-        style(literal, {SCE_JSON_KEYWORD, SCE_JSON_NUMBER, SCE_JSON_ESCAPESEQUENCE});
+        style(number, {SCE_JSON_NUMBER});
+        style(literal, {SCE_JSON_KEYWORD, SCE_JSON_ESCAPESEQUENCE});
         style(invalid, {SCE_JSON_ERROR, SCE_JSON_STRINGEOL});
         style(tag, {SCE_JSON_PROPERTYNAME, SCE_JSON_LDKEYWORD});
         style(string, {SCE_JSON_STRING, SCE_JSON_URI, SCE_JSON_COMPACTIRI});
@@ -264,15 +280,16 @@ void Editor::highlight() {
         } else {
             const std::string cpp = "alignas alignof and asm auto break case catch class concept const consteval constexpr "
                 "constinit const_cast continue co_await co_return co_yield decltype default delete do dynamic_cast "
-                "else enum explicit export extern final for friend goto if inline mutable namespace new noexcept "
+                "else enum explicit export final for friend goto if inline mutable namespace new noexcept "
                 "operator or override private protected public register reinterpret_cast requires return sizeof "
-                "static static_assert static_cast struct switch template this thread_local throw try typedef typeid "
+                "static_assert static_cast struct switch template this thread_local throw try typedef typeid "
                 "typename union using virtual volatile while";
             const bool objc = lang == "Objective-C";
             const char *objcWords = " interface implementation end property protocol synthesize selector "
                                     "import autoreleasepool self super";
             lexer(lmCPP, objc ? (cpp + objcWords).c_str() : cpp.c_str());
-            words(1, objc ? "true false nullptr NULL nil YES NO" : "true false nullptr NULL");
+            words(1, objc ? "static extern true false nullptr NULL nil YES NO" :
+                            "static extern true false nullptr NULL");
             words(3, "bool char char8_t char16_t char32_t double float int long short signed unsigned void wchar_t "
                      "size_t intptr_t uintptr_t int8_t int16_t int32_t int64_t uint8_t uint16_t uint32_t uint64_t "
                      "string string_view vector map set array optional unique_ptr shared_ptr weak_ptr id BOOL");
@@ -287,9 +304,16 @@ void Editor::highlight() {
             SCE_C_PREPROCESSORCOMMENT, SCE_C_PREPROCESSORCOMMENTDOC, SCE_C_COMMENTDOCKEYWORDERROR});
         style(tag, {SCE_C_COMMENTDOCKEYWORD});
         style(variable, {SCE_C_GLOBALCLASS, SCE_C_TASKMARKER});
-        style(literal, {SCE_C_NUMBER, SCE_C_WORD2, SCE_C_ESCAPESEQUENCE, SCE_C_USERLITERAL});
+        style(number, {SCE_C_NUMBER});
+        style(literal, {SCE_C_WORD2, SCE_C_ESCAPESEQUENCE, SCE_C_USERLITERAL});
         style(keyword, {SCE_C_WORD, SCE_C_PREPROCESSOR});
         style(identifier, {SCE_C_IDENTIFIER});
+        if (native) {
+            style(control, {SCE_C_PREPROCESSOR});
+            style(storage, {SCE_C_WORD2});
+            style(keyword, {SCE_C_GLOBALCLASS});
+            style(punctuation, {SCE_C_OPERATOR});
+        }
         style(string, {SCE_C_STRING, SCE_C_CHARACTER, SCE_C_STRINGRAW, SCE_C_VERBATIM,
             SCE_C_TRIPLEVERBATIM, SCE_C_REGEX});
         style(invalid, {SCE_C_STRINGEOL});

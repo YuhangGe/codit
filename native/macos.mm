@@ -5,60 +5,99 @@
 #import "file_tree.h"
 #include "dark2026.h"
 #include "codicons.h"
+#include "seti.h"
+#include <algorithm>
+#include <fnmatch.h>
 
-extern "C" const uint8_t *codit_icon_font(size_t *length);
+extern "C" const uint8_t *codit_icon_font(bool seti, size_t *length);
 
 static NSColor *rgb(int c) {
     return [NSColor colorWithSRGBRed:((c >> 16) & 255) / 255.0 green:((c >> 8) & 255) / 255.0
         blue:(c & 255) / 255.0 alpha:1];
 }
 
-// Private Core Text font, never registered with the system. Cache the template
-// images on the main thread so repeated file rows share the same pixels.
-static NSImage *codicon(unichar code) {
+// Private fonts, never registered with the system.
+static CTFontRef loadIconFont(bool seti) {
+    size_t length;
+    const uint8_t *data = codit_icon_font(seti, &length);
+    CGDataProviderRef provider = CGDataProviderCreateWithData(nullptr, data, length, nullptr);
+    CGFontRef cg = CGFontCreateWithDataProvider(provider);
+    CGDataProviderRelease(provider);
+    if (!cg) return nullptr;
+    CTFontRef font = CTFontCreateWithGraphicsFont(cg, seti ? 20 : 16, nullptr, nullptr);
+    CGFontRelease(cg);
+    return font;
+}
+
+// Seti reuses glyphs with different colors, e.g. C++ and Objective-C++.
+static NSImage *iconImage(unichar code, int color) {
     static NSMutableDictionary<NSNumber *, NSImage *> *cache = [NSMutableDictionary dictionary];
-    NSImage *image = cache[@(code)];
+    NSNumber *key = @((uint64_t(code) << 32) | uint32_t(color));
+    NSImage *image = cache[key];
     if (image) return image;
-    static CTFontRef font = [] {
-        size_t length;
-        const uint8_t *data = codit_icon_font(&length);
-        CGDataProviderRef provider = CGDataProviderCreateWithData(nullptr, data, length, nullptr);
-        CGFontRef cg = CGFontCreateWithDataProvider(provider);
-        CTFontRef ct = CTFontCreateWithGraphicsFont(cg, 16, nullptr, nullptr);
-        CGFontRelease(cg);
-        CGDataProviderRelease(provider);
-        return ct;
-    }();
+    static CTFontRef fonts[2] = {};
+    CTFontRef &font = fonts[color >= 0];
+    if (!font) font = loadIconFont(color >= 0);
     CGGlyph glyph;
-    if (!CTFontGetGlyphsForCharacters(font, &code, &glyph, 1)) return nil;
+    if (!font || !CTFontGetGlyphsForCharacters(font, &code, &glyph, 1)) return nil;
     image = [[NSImage alloc] initWithSize:NSMakeSize(16, 16)];
-    CGRect bounds = CTFontGetBoundingRectsForGlyphs(font, kCTFontOrientationHorizontal, &glyph, nullptr, 1);
+    CGRect bounds;
+    CGFloat fit = 1;
+    if (color < 0) {
+        bounds = CTFontGetBoundingRectsForGlyphs(font, kCTFontOrientationHorizontal, &glyph, nullptr, 1);
+    } else {
+        // Seti's font metrics include an empty point at (0,0). Center the actual outline.
+        CGPathRef outline = CTFontCreatePathForGlyph(font, glyph, nullptr);
+        if (!outline) return nil;
+        bounds = CGPathGetPathBoundingBox(outline);
+        CGPathRelease(outline);
+        fit = MIN(1, 15 / MAX(bounds.size.width, bounds.size.height));
+    }
     for (int scale : {1, 2}) {
         NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr
             pixelsWide:16*scale pixelsHigh:16*scale bitsPerSample:8 samplesPerPixel:4
             hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
         NSGraphicsContext *context = [NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
         CGContextScaleCTM(context.CGContext, scale, scale);
-        CGPoint pos = CGPointMake(round((8-CGRectGetMidX(bounds))*scale)/scale,
-                                  round((8-CGRectGetMidY(bounds))*scale)/scale);
+        if (color >= 0) CGContextSetFillColorWithColor(context.CGContext, rgb(color).CGColor);
+        CGContextScaleCTM(context.CGContext, fit, fit);
+        CGPoint pos = CGPointMake(round((8-fit*CGRectGetMidX(bounds))*scale)/(scale*fit),
+                                  round((8-fit*CGRectGetMidY(bounds))*scale)/(scale*fit));
         CTFontDrawGlyphs(font, &glyph, &pos, 1, context.CGContext);
         rep.size = image.size;
         [image addRepresentation:rep];
     }
-    [image setTemplate:YES];
-    cache[@(code)] = image;
+    [image setTemplate:color < 0];
+    cache[key] = image;
     return image;
 }
 
-static unichar fileIcon(NSString *path) {
-    NSString *language = @(codit_language(path.UTF8String));
-    if ([language isEqual:@"JSON"]) return Icons::json;
-    if ([language isEqual:@"Markdown"]) return Icons::markdown;
-    if ([language isEqual:@"Shell"]) return Icons::terminal_bash;
-    if ([@[@"TOML", @"YAML", @"INI"] containsObject:language]) return Icons::settings_gear;
-    return [language isEqual:@"纯文本"] ? Icons::file : Icons::file_code;
+static NSImage *codicon(unichar code) {
+    return iconImage(code, -1);
 }
 
+static Seti::Icon fileSymbol(NSString *path) {
+    auto lookup = [](const auto &table, const char *key) -> const Seti::Icon * {
+        auto it = std::lower_bound(std::begin(table), std::end(table), key,
+            [](const auto &entry, const char *value) { return strcmp(entry.key, value) < 0; });
+        return it != std::end(table) && strcmp(it->key, key) == 0 ? &it->icon : nullptr;
+    };
+    NSString *filename = path.lastPathComponent.lowercaseString;
+    const char *name = filename.UTF8String;
+    if (!name || !*name) return Seti::fallback;
+    if (auto icon = lookup(Seti::names, name)) return *icon;
+    for (const auto &entry : Seti::patterns)
+        if (fnmatch(entry.key, name, 0) == 0) return entry.icon;
+    // Try compound suffixes such as "test.ts" before "ts", including dotfiles.
+    for (auto dot = strchr(name, '.'); dot; dot = strchr(dot + 1, '.'))
+        if (auto icon = lookup(Seti::suffixes, dot + 1)) return *icon;
+    return Seti::fallback;
+}
+
+static NSImage *fileIcon(NSString *path) {
+    auto symbol = fileSymbol(path);
+    return iconImage(symbol.code, symbol.color);
+}
 
 intptr_t codit_message(void *view, unsigned message, uintptr_t w, intptr_t l) {
     return [(__bridge ScintillaView *)view message:message wParam:w lParam:l];
@@ -250,6 +289,7 @@ static void cliResult(bool success, const char *message) {
     [edit addItemWithTitle:@"剪切" action:@selector(cut:) keyEquivalent:@"x"];
     [edit addItemWithTitle:@"复制" action:@selector(copy:) keyEquivalent:@"c"];
     [edit addItemWithTitle:@"粘贴" action:@selector(paste:) keyEquivalent:@"v"];
+    [edit addItemWithTitle:@"删除整行" action:@selector(deleteCurrentLine:) keyEquivalent:@"\x7f"];
     [edit addItemWithTitle:@"全选" action:@selector(selectAll:) keyEquivalent:@"a"];
     NSMenu *search = section(@"查找");
     [search addItemWithTitle:@"查找" action:@selector(showFind:) keyEquivalent:@"f"];
@@ -349,6 +389,7 @@ static void cliResult(bool success, const char *message) {
         return YES;
     }
     if (action == @selector(cycle:)) return current != nil;
+    if (action == @selector(deleteCurrentLine:)) return [self canDeleteCurrentLine];
     if (action == @selector(save:) || action == @selector(saveAs:) ||
         action == @selector(showFind:) || action == @selector(showReplace:) ||
         action == @selector(next:) || action == @selector(previous:))
@@ -388,7 +429,7 @@ static void cliResult(bool success, const char *message) {
     [tree addTableColumn:column];
     tree.outlineTableColumn = column;
     tree.headerView = nil;
-    tree.rowHeight = 25;
+    tree.rowHeight = 22;
     tree.backgroundColor = NSColor.clearColor;
     tree.dataSource = self;
     tree.delegate = self;
@@ -538,15 +579,15 @@ static void cliResult(bool success, const char *message) {
     if (prefix.length && [path hasPrefix:prefix]) display = [path substringFromIndex:prefix.length];
     NSArray<NSString *> *parts = display.pathComponents;
     CGFloat x = 0;
-    auto addIcon = [&](unichar code) {
+    auto addIcon = [&](NSImage *icon) {
         NSImageView *image = [[NSImageView alloc] initWithFrame:NSMakeRect(x, 4, 14, 14)];
-        image.image = codicon(code);
-        image.contentTintColor = rgb(Dark2026::muted);
+        image.image = icon;
+        if (icon.isTemplate) image.contentTintColor = rgb(Dark2026::muted);
         [crumbLine addSubview:image];
         x += 18;
     };
     for (NSUInteger i = 0; i < parts.count; i++) {
-        if (i) addIcon(Icons::chevron_right);
+        if (i) addIcon(codicon(Icons::chevron_right));
         if (i + 1 == parts.count) addIcon(fileIcon(path));
         NSTextField *part = label(parts[i]);
         part.font = [NSFont systemFontOfSize:13];
@@ -658,15 +699,19 @@ static void cliResult(bool success, const char *message) {
 }
 - (BOOL)outlineView:(NSOutlineView *)v isItemExpandable:(FileNode *)item { return item.directory; }
 - (NSView *)outlineView:(NSOutlineView *)v viewForTableColumn:(NSTableColumn *)column item:(FileNode *)node {
-    NSTableCellView *cell = [v makeViewWithIdentifier:@"row" owner:self];
+    NSString *identifier = node.directory ? @"folder" : @"file";
+    NSTableCellView *cell = [v makeViewWithIdentifier:identifier owner:self];
     if (!cell) {
-        cell = [[NSTableCellView alloc] initWithFrame:NSMakeRect(0, 0, 175, 25)];
-        cell.identifier = @"row";
-        NSImageView *image = [[NSImageView alloc] initWithFrame:NSMakeRect(0, 4, 17, 17)];
-        [cell addSubview:image];
-        cell.imageView = image;
+        cell = [[NSTableCellView alloc] initWithFrame:NSMakeRect(0, 0, 175, v.rowHeight)];
+        cell.identifier = identifier;
+        if (!node.directory) {
+            NSImageView *image = [[NSImageView alloc] initWithFrame:NSMakeRect(0, 3, 16, 16)];
+            [cell addSubview:image];
+            cell.imageView = image;
+        }
+        CGFloat x = node.directory ? 0 : FileIconAdvance;
         NSTextField *text = label(@"");
-        text.frame = NSMakeRect(23, 3, 151, 19);
+        text.frame = NSMakeRect(x, 2, 174 - x, 19);
         text.font = [NSFont systemFontOfSize:13];
         text.textColor = rgb(Dark2026::label);
         text.autoresizingMask = NSViewWidthSizable;
@@ -675,19 +720,8 @@ static void cliResult(bool success, const char *message) {
     }
     cell.textField.stringValue = node.path.lastPathComponent;
     cell.toolTip = node.path;
-    cell.imageView.image = codicon(node.directory
-        ? ([v isItemExpanded:node] ? Icons::folder_opened : Icons::folder)
-        : fileIcon(node.path));
-    cell.imageView.contentTintColor = node.directory ? rgb(Dark2026::label) : rgb(Dark2026::muted);
+    if (!node.directory) cell.imageView.image = fileIcon(node.path);
     return cell;
-}
-- (void)outlineViewItemDidExpand:(NSNotification *)note {
-    FileNode *node = note.userInfo[@"NSObject"];
-    if (node) [tree reloadItem:node];
-}
-- (void)outlineViewItemDidCollapse:(NSNotification *)note {
-    FileNode *node = note.userInfo[@"NSObject"];
-    if (node) [tree reloadItem:node];
 }
 - (void)openRow:(id)sender {
     if (tree.selectedRow < 0) return;
@@ -751,7 +785,7 @@ static void cliResult(bool success, const char *message) {
     t.tile.wantsLayer = YES;
     t.title = [NSButton buttonWithTitle:t.name target:self action:@selector(pick:)];
     t.title.bordered = NO;
-    t.title.image = codicon(fileIcon(path));
+    t.title.image = fileIcon(path);
     t.title.imagePosition = NSImageLeading;
     t.title.frame = NSMakeRect(9, 0, 118, 35);
     t.title.font = [NSFont systemFontOfSize:13];
@@ -794,7 +828,7 @@ static void cliResult(bool success, const char *message) {
         current.title.attributedTitle = title;
     }
     current.title.toolTip = @(current->editor.path.c_str());
-    current.title.image = codicon(fileIcon(current.title.toolTip));
+    current.title.image = fileIcon(current.title.toolTip);
     status.stringValue = current.view ? @(current->editor.status().c_str()) : @"";
 }
 - (void)notification:(SCNotification *)n {
@@ -863,6 +897,23 @@ static void cliResult(bool success, const char *message) {
 }
 - (void)pick:(id)sender {
     for (Tab *t in tabs) if (t.title == sender) { [self activate:t]; return; }
+}
+- (BOOL)canDeleteCurrentLine {
+    SCIContentView *content = current.view.content;
+    return content && self.window.firstResponder == content && ![content hasMarkedText];
+}
+- (void)deleteCurrentLine:(id)sender {
+    if (![self canDeleteCurrentLine]) return;
+    Editor &editor = current->editor;
+    auto line = editor.send(SCI_LINEFROMPOSITION, editor.send(SCI_GETCURRENTPOS));
+    if (line > 0 && line == editor.send(SCI_GETLINECOUNT) - 1) {
+        // The last line has no following newline. Remove the preceding LF or CRLF with it.
+        auto start = editor.send(SCI_GETLINEENDPOSITION, line - 1);
+        editor.send(SCI_DELETERANGE, start, editor.send(SCI_GETLENGTH) - start);
+    } else {
+        editor.send(SCI_LINEDELETE);
+    }
+    editor.send(SCI_SCROLLCARET);
 }
 - (void)cycle:(NSMenuItem *)item {
     NSInteger n = tabs.count;

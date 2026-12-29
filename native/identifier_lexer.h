@@ -6,15 +6,27 @@
 #include <algorithm>
 #include <string>
 #include <string_view>
+#include <vector>
 
-// Lexilla owns token boundaries and multiline state. Refine only bare names,
-// on the same lines Scintilla has asked it to style. No document-wide index.
+// Lexilla owns token boundaries and multiline state. Refine bare names
+// and brackets on the same lines Scintilla has asked it to style.
 class IdentifierLexer final : public Lexilla::DefaultLexer {
     Scintilla::ILexer5 *base;
     int language;
+    bool nativeCpp;
+    // Lexilla owns the document's line state. Keep nesting separately so
+    // incremental requests can resume without re-reading earlier text.
+    std::vector<unsigned> lineDepth{0};
 
-    char classify(std::string_view text, size_t start, size_t end, char original) const {
+    char classify(std::string_view text, size_t start, size_t end, char original, std::string_view styles) const {
         const auto word = text.substr(start, end - start);
+        if (nativeCpp && original == SCE_C_WORD) {
+            if (word == "if" || word == "else" || word == "return" || word == "while" ||
+                word == "for" || word == "do" || word == "switch" || word == "case" ||
+                word == "default" || word == "break" || word == "continue" || word == "goto" ||
+                word == "try" || word == "throw" || word == "catch") return Control;
+            return original;
+        }
         size_t left = start, right = end;
         while (left && (text[left - 1] == ' ' || text[left - 1] == '\t')) --left;
         while (right < text.size() && (text[right] == ' ' || text[right] == '\t')) ++right;
@@ -35,6 +47,16 @@ class IdentifierLexer final : public Lexilla::DefaultLexer {
         if (next == '(' || (language == SCLEX_RUST && after.substr(0, 3) == "::<"))
             return Call;
         if (member) return Field;
+        if (nativeCpp) {
+            if (upper && word.ends_with("Ref")) return original;
+            // Parameter declarations such as (bool enabled, size_t *length).
+            if (next == ',' || next == ')') {
+                while (left && (text[left - 1] == '*' || text[left - 1] == '&' ||
+                                text[left - 1] == ' ' || text[left - 1] == '\t')) --left;
+                if (left && (styles[left - 1] == SCE_C_GLOBALCLASS || styles[left - 1] == Type))
+                    return Parameter;
+            }
+        }
         if (language == SCLEX_RUST && next == ':' && after.substr(0, 2) != "::") return Field;
         if (upper) {
             if (word.size() > 1 && word.find_first_of("abcdefghijklmnopqrstuvwxyz") == word.npos)
@@ -44,10 +66,18 @@ class IdentifierLexer final : public Lexilla::DefaultLexer {
         return original;
     }
 
-    void refine(Scintilla::IDocument *doc, Sci_Position start, Sci_Position end) const {
+    void refine(Scintilla::IDocument *doc, Sci_Position start, Sci_Position end) {
         const int name = language == SCLEX_RUST ? SCE_RUST_IDENTIFIER :
                          language == SCLEX_DART ? SCE_DART_IDENTIFIER :
-                         language == SCLEX_PYTHON ? SCE_P_IDENTIFIER : SCE_C_IDENTIFIER;
+                         language == SCLEX_PYTHON ? SCE_P_IDENTIFIER :
+                         language == SCLEX_JSON ? -1 : SCE_C_IDENTIFIER;
+        const int op = language == SCLEX_RUST ? SCE_RUST_OPERATOR :
+                       language == SCLEX_DART ? SCE_DART_OPERATOR :
+                       language == SCLEX_PYTHON ? SCE_P_OPERATOR :
+                       language == SCLEX_JSON ? SCE_JSON_OPERATOR : SCE_C_OPERATOR;
+        size_t line = doc->LineFromPosition(start);
+        lineDepth.resize(doc->LineFromPosition(end) + 1);
+        unsigned depth = lineDepth[line];
         // Bound temporary storage even on a long jump or a minified file.
         constexpr Sci_Position chunk = 64 * 1024;
         std::string text, styles;
@@ -56,7 +86,8 @@ class IdentifierLexer final : public Lexilla::DefaultLexer {
             if (end - start > chunk)
                 stop = doc->LineStart(doc->LineFromPosition(start + chunk));
             if (stop <= start) {
-                start = doc->LineStart(doc->LineFromPosition(start) + 1);
+                start = doc->LineStart(++line);
+                if (line < lineDepth.size()) lineDepth[line] = depth;
                 continue;
             }
             const size_t size = stop - start;
@@ -67,13 +98,42 @@ class IdentifierLexer final : public Lexilla::DefaultLexer {
             bool changed = false;
             for (size_t i = 0; i < size;) {
                 char style = styles[i];
-                if (style != name && !(language == SCLEX_PYTHON && style == SCE_P_ATTRIBUTE)) {
+                const char ch = text[i];
+                if (ch == '\n' || (ch == '\r' && (i + 1 == size || text[i + 1] != '\n'))) {
+                    if (++line < lineDepth.size()) lineDepth[line] = depth;
+                }
+                // LexCPP recognises angle-bracket paths for #include only.
+                if (nativeCpp && style == SCE_C_PREPROCESSOR && ch == '#' && text.compare(i, 7, "#import") == 0) {
+                    const auto path = text.find_first_not_of(" \t", i + 7);
+                    if (path != text.npos && text[path] == '<') {
+                        const auto close = text.find_first_of(">\r\n", path + 1);
+                        if (close != text.npos && text[close] == '>') {
+                            std::fill(styles.begin() + path, styles.begin() + close + 1, SCE_C_STRING);
+                            i = close + 1;
+                            changed = true;
+                            continue;
+                        }
+                    }
+                }
+                if (style == op || (language == SCLEX_DART && style == SCE_DART_OPERATOR_STRING)) {
+                    if (ch == '(' || ch == '{' || ch == '[') {
+                        styles[i] = Bracket1 + depth++ % 3;
+                        changed = true;
+                    } else if (depth && (ch == ')' || ch == '}' || ch == ']')) {
+                        styles[i] = Bracket1 + --depth % 3;
+                        changed = true;
+                    }
+                    ++i;
+                    continue;
+                }
+                if (style != name && !(language == SCLEX_PYTHON && style == SCE_P_ATTRIBUTE) &&
+                    !(nativeCpp && style == SCE_C_WORD)) {
                     ++i;
                     continue;
                 }
                 size_t first = i++;
                 while (i < size && styles[i] == style) ++i;
-                char refined = classify(text, first, i, style);
+                char refined = classify(text, first, i, style, styles);
                 if (refined != style) {
                     std::fill(styles.begin() + first, styles.begin() + i, refined);
                     changed = true;
@@ -90,11 +150,11 @@ class IdentifierLexer final : public Lexilla::DefaultLexer {
 
 public:
     // Keep clear of the lexer styles (0..27) and Scintilla's predefined styles (32..39).
-    enum : char { Call = 40, Type, Field, Constant, Attribute };
+    enum : char { Call = 40, Type, Field, Constant, Attribute, Control, Parameter, Bracket1, Bracket2, Bracket3 };
 
-    explicit IdentifierLexer(const Lexilla::LexerModule &module)
+    IdentifierLexer(const Lexilla::LexerModule &module, bool native)
         : DefaultLexer(module.languageName, module.GetLanguage()),
-          base(module.Create()), language(module.GetLanguage()) {}
+          base(module.Create()), language(module.GetLanguage()), nativeCpp(native) {}
     ~IdentifierLexer() override { base->Release(); }
     Sci_Position SCI_METHOD WordListSet(int index, const char *words) override {
         return base->WordListSet(index, words);

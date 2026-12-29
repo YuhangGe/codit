@@ -97,7 +97,7 @@ fn main() {
   sources(&mut upstream, &sci.join("src"), "cxx", &patched);
   sources(&mut upstream, &lex.join("lexlib"), "cxx", &patched);
   for name in [
-    "Rust", "Python", "CPP", "JSON", "TOML", "YAML", "Props", "Bash", "HTML", "CSS", "SQL",
+    "Rust", "Python", "CPP", "Dart", "JSON", "TOML", "YAML", "Props", "Bash", "HTML", "CSS", "SQL",
     "Markdown",
   ] {
     upstream.file(lex.join(format!("lexers/Lex{name}.cxx")));

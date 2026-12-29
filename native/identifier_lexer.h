@@ -46,6 +46,7 @@ class IdentifierLexer final : public Lexilla::DefaultLexer {
 
     void refine(Scintilla::IDocument *doc, Sci_Position start, Sci_Position end) const {
         const int name = language == SCLEX_RUST ? SCE_RUST_IDENTIFIER :
+                         language == SCLEX_DART ? SCE_DART_IDENTIFIER :
                          language == SCLEX_PYTHON ? SCE_P_IDENTIFIER : SCE_C_IDENTIFIER;
         // Bound temporary storage even on a long jump or a minified file.
         constexpr Sci_Position chunk = 64 * 1024;
@@ -111,6 +112,13 @@ public:
         // The Python lexer also recolours the previous line on each edit.
         if (language == SCLEX_PYTHON && start > 0)
             from = doc->LineStart(std::max<Sci_Position>(0, doc->LineFromPosition(start) - 1));
+        if (language == SCLEX_DART && start > 0) {
+            // Match LexDart::BacktrackToStart for multiline string interpolation.
+            constexpr int interpolation = 1 << 2; // DartLineStateMaskInterpolation
+            auto line = doc->LineFromPosition(start);
+            while (line > 0 && (doc->GetLineState(line - 1) & interpolation))
+                from = doc->LineStart(--line);
+        }
         refine(doc, from, start + len);
     }
 };

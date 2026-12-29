@@ -111,6 +111,25 @@ let cstr = c"native";
     CHECK(matches("plain", Dark2026::string));
     load("Java", "class Main { boolean enabled = true; }");
     CHECK(matches("Main", Dark2026::variable) && matches("true", Dark2026::literal));
+    load(codit_language("/home/user/.zshrc"), "# setup\nexport EDITOR=codit\necho $EDITOR\n");
+    CHECK(matches("setup", Dark2026::comment) && matches("export", Dark2026::keyword));
+    CHECK(matches("$EDITOR", Dark2026::variable));
+    load(codit_language("lib/main.dart"), R"dart(/// Greeting
+class Greeter {
+    @override
+    String toString() => 'hello $name ${count + 1}';
+    final pattern = r'$raw';
+}
+)dart");
+    CHECK(matches("Greeting", Dark2026::comment) && matches("class", Dark2026::keyword));
+    CHECK(matches("Greeter", Dark2026::variable) && matches("override", Dark2026::tag));
+    CHECK(matches("String", Dark2026::variable) && matches("toString", Dark2026::function));
+    CHECK(matches("hello", Dark2026::string) && matches("name", Dark2026::variable));
+    CHECK(matches("1", Dark2026::literal) && matches("$raw", Dark2026::string));
+    load("Dart", "final text = '${format(\n  value\n)}';\n");
+    CHECK(matches("format", Dark2026::function));
+    probe.send(SCI_COLOURISE, sample.find("  value"), -1);
+    CHECK(matches("format", Dark2026::function));
     load("C/C++", "constexpr size_t size = 1; // TODO: check()\n");
     CHECK(matches("constexpr", Dark2026::keyword) && matches("size_t", Dark2026::variable));
     CHECK(matches("check", Dark2026::comment));

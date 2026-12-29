@@ -78,6 +78,7 @@ fn language(path: &Path) -> &'static CStr {
     "m" | "mm" => c"Objective-C",
     "go" => c"Go",
     "java" => c"Java",
+    "dart" => c"Dart",
     "js" | "mjs" | "jsx" | "cjs" => c"JavaScript",
     "ts" | "tsx" => c"TypeScript",
     "py" | "pyw" => c"Python",
@@ -91,8 +92,14 @@ fn language(path: &Path) -> &'static CStr {
     "css" => c"CSS",
     "md" | "markdown" => c"Markdown",
     "sql" => c"SQL",
-    _ if path.file_name().is_some_and(|f| f == ".env") => c"INI",
-    _ => c"纯文本",
+    _ => match path.file_name().and_then(|name| name.to_str()) {
+      Some(".env") => c"INI",
+      Some(
+        ".zshrc" | ".zshenv" | ".zprofile" | ".zlogin" | ".zlogout" | ".bashrc" | ".bash_profile"
+        | ".bash_login" | ".bash_logout" | ".bash_aliases" | ".profile" | ".envrc",
+      ) => c"Shell",
+      _ => c"纯文本",
+    },
   }
 }
 
@@ -107,6 +114,29 @@ unsafe extern "C" fn codit_language(path: *const c_char) -> *const c_char {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn shell_config_and_dart_languages() {
+    for name in [
+      ".zshrc",
+      ".zshenv",
+      ".zprofile",
+      ".zlogin",
+      ".zlogout",
+      ".bashrc",
+      ".bash_profile",
+      ".bash_login",
+      ".bash_logout",
+      ".bash_aliases",
+      ".profile",
+      ".envrc",
+    ] {
+      assert_eq!(language(&Path::new("home").join(name)), c"Shell", "{name}");
+    }
+    assert_eq!(language(Path::new("backup.zshrc")), c"纯文本");
+    assert_eq!(language(Path::new(".env")), c"INI");
+    assert_eq!(language(Path::new("lib/main.DART")), c"Dart");
+  }
 
   #[test]
   fn round_trip() {

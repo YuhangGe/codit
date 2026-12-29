@@ -5,7 +5,7 @@
 
 // Register just the linked Lexilla modules, without loading a separate DLL.
 using Lexilla::LexerModule;
-extern const LexerModule lmRust, lmPython, lmCPP, lmJSON, lmTOML, lmYAML, lmProps,
+extern const LexerModule lmRust, lmPython, lmCPP, lmDart, lmJSON, lmTOML, lmYAML, lmProps,
     lmBash, lmHTML, lmXML, lmCss, lmSQL, lmMarkdown;
 
 static constexpr int colour(int rgb) {
@@ -58,7 +58,7 @@ void Editor::highlight() {
         send(SCI_SETPROPERTY, reinterpret_cast<uintptr_t>(key), reinterpret_cast<intptr_t>(value));
     };
     auto lexer = [&](const LexerModule &module, const char *keywords = "") {
-        bool refine = &module == &lmRust || &module == &lmCPP || &module == &lmPython;
+        bool refine = &module == &lmRust || &module == &lmCPP || &module == &lmPython || &module == &lmDart;
         auto *instance = refine ? new IdentifierLexer(module) : module.Create();
         send(SCI_SETILEXER, 0, reinterpret_cast<intptr_t>(instance));
         if (*keywords) words(0, keywords);
@@ -114,6 +114,27 @@ void Editor::highlight() {
         style(invalid, {SCE_P_STRINGEOL});
         style(string, {SCE_P_STRING, SCE_P_CHARACTER, SCE_P_TRIPLE, SCE_P_TRIPLEDOUBLE, SCE_P_FSTRING,
             SCE_P_FCHARACTER, SCE_P_FTRIPLE, SCE_P_FTRIPLEDOUBLE});
+    } else if (lang == "Dart") {
+        lexer(lmDart,
+            "abstract as assert async await base break case catch class const continue covariant default "
+            "deferred do else enum export extends extension external factory final finally for get hide if "
+            "implements import in interface is late library mixin new of on operator part required rethrow "
+            "return sealed set show static super switch sync this throw try typedef var void when while with yield");
+        words(1, "true false null");
+        words(3, "bool double dynamic int num BigInt DateTime Duration Function Future FutureOr Iterable "
+                 "List Map Never Null Object Record RegExp Set Stream String StringBuffer Symbol Type Uri");
+        style(keyword, {SCE_DART_KW_PRIMARY});
+        style(literal, {SCE_DART_KW_SECONDARY, SCE_DART_NUMBER, SCE_DART_ESCAPECHAR,
+            SCE_DART_SYMBOL_IDENTIFIER, SCE_DART_SYMBOL_OPERATOR});
+        style(variable, {SCE_DART_KW_TYPE, SCE_DART_IDENTIFIER_STRING, SCE_DART_OPERATOR_STRING});
+        style(tag, {SCE_DART_METADATA, SCE_DART_KEY});
+        style(identifier, {SCE_DART_IDENTIFIER});
+        style(comment, {SCE_DART_COMMENTLINE, SCE_DART_COMMENTLINEDOC, SCE_DART_COMMENTBLOCK,
+            SCE_DART_COMMENTBLOCKDOC});
+        style(string, {SCE_DART_STRING_SQ, SCE_DART_STRING_DQ, SCE_DART_TRIPLE_STRING_SQ,
+            SCE_DART_TRIPLE_STRING_DQ, SCE_DART_RAWSTRING_SQ, SCE_DART_RAWSTRING_DQ,
+            SCE_DART_TRIPLE_RAWSTRING_SQ, SCE_DART_TRIPLE_RAWSTRING_DQ});
+        style(invalid, {SCE_DART_STRINGEOL});
     } else if (lang == "JSON") {
         lexer(lmJSON, "true false null");
         property("lexer.json.allow.comments");

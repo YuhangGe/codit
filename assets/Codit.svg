@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="title">
+  <title id="title">codit A · Frost</title>
+  <defs>
+    <linearGradient id="graphite" gradientUnits="userSpaceOnUse" x1="256" y1="7" x2="256" y2="505">
+      <stop stop-color="#292c35"/>
+      <stop offset=".43" stop-color="#171b28"/>
+      <stop offset=".78" stop-color="#0c1020"/>
+      <stop offset="1" stop-color="#080c19"/>
+    </linearGradient>
+    <linearGradient id="blue" gradientUnits="userSpaceOnUse" x1="137" y1="157" x2="201" y2="437">
+      <stop stop-color="#145991"/>
+      <stop offset=".22" stop-color="#134999"/>
+      <stop offset=".5" stop-color="#144cb9"/>
+      <stop offset=".75" stop-color="#1051ca"/>
+      <stop offset="1" stop-color="#0648c9"/>
+    </linearGradient>
+    <radialGradient id="glacial" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="matrix(218 -114 65 128 239 190)">
+      <stop stop-color="#5ad1f5"/>
+      <stop offset=".48" stop-color="#47abe1"/>
+      <stop offset=".82" stop-color="#3d9cd8"/>
+      <stop offset="1" stop-color="#56bcf3"/>
+    </radialGradient>
+    <radialGradient id="teal" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="matrix(182 -24 12 121 314 172)">
+      <stop stop-color="#2fe3f4"/>
+      <stop offset=".37" stop-color="#2bbfda"/>
+      <stop offset=".77" stop-color="#209bc4" stop-opacity=".87"/>
+      <stop offset="1" stop-color="#29b8dd" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="cyan-edge" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="matrix(200 0 0 86 386 162)">
+      <stop stop-color="#6ee8ff"/>
+      <stop offset=".32" stop-color="#1da2c6"/>
+      <stop offset=".7" stop-color="#0c6a9f" stop-opacity=".86"/>
+      <stop offset="1" stop-color="#137ebf" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="edge" gradientUnits="userSpaceOnUse" x1="70" y1="137" x2="366" y2="423">
+      <stop stop-color="#b9fdff"/>
+      <stop offset=".32" stop-color="#67eaff"/>
+      <stop offset=".7" stop-color="#3793ff"/>
+      <stop offset="1" stop-color="#a5beff"/>
+    </linearGradient>
+    <radialGradient id="frost-edge" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="matrix(217 -24 20 200 279 260)">
+      <stop offset=".89" stop-color="#72c4f1" stop-opacity="0"/>
+      <stop offset="1" stop-color="#a2f1ff" stop-opacity=".3"/>
+    </radialGradient>
+    <radialGradient id="left-glow" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="matrix(91 109 -35 29 109 367)">
+      <stop stop-color="#28adff" stop-opacity=".93"/>
+      <stop offset="1" stop-color="#0092e3" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ribbon" gradientUnits="userSpaceOnUse" x1="202" y1="369" x2="417" y2="318">
+      <stop stop-color="#0f3bac"/>
+      <stop offset=".28" stop-color="#1a48c0"/>
+      <stop offset=".54" stop-color="#3862d8"/>
+      <stop offset=".77" stop-color="#597bef"/>
+      <stop offset="1" stop-color="#91a8fc"/>
+    </linearGradient>
+    <radialGradient id="lilac" gradientUnits="userSpaceOnUse" cx="421" cy="384" r="158">
+      <stop stop-color="#8395ff" stop-opacity=".89"/>
+      <stop offset=".48" stop-color="#7485ff" stop-opacity=".74"/>
+      <stop offset="1" stop-color="#697bff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="swirl" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="matrix(202 85 -28 65 176 350)">
+      <stop stop-color="#2562d0" stop-opacity=".54"/>
+      <stop offset=".62" stop-color="#3980ef" stop-opacity=".29"/>
+      <stop offset="1" stop-color="#56bdff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="tip" gradientUnits="userSpaceOnUse" x1="345" y1="366" x2="382" y2="414">
+      <stop stop-color="#dceaff" stop-opacity="0"/>
+      <stop offset=".8" stop-color="#c8daff" stop-opacity=".12"/>
+      <stop offset=".97" stop-color="#c8d9ff" stop-opacity=".49"/>
+      <stop offset="1" stop-color="#dde6ff" stop-opacity=".72"/>
+    </linearGradient>
+    <path id="letter" d="M64.6 262C64.6 149.5 160.6 59.1 281 59.1C338.5 59.1 385 79.5 424.7 125.1Q427.2 128.1 424.9 131.3L375.6 191.1Q372.4 195 368 191.6C342 172.3 314 161.8 282 161.8C213.9 161.8 165 215.2 165 267C165 283.4 169.7 301.4 180.5 310.5C205 331.5 235 352 273 352C307 352 338 339 370.4 310.7Q374.1 307.4 377.7 310.9L428.2 362.6Q431.1 365.7 428.6 369C385.6 419.5 325.4 451.4 261 451.4C150 451.4 64.6 363 64.6 262Z"/>
+    <clipPath id="silhouette"><use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" href="#letter"/></clipPath>
+    <path id="top-layer" d="M67.1 286C63 212 151 143.5 252 143.5C297 143.5 331 156.6 362.5 179.7Q366 182.5 369.3 179.1L418.7 129.7Q423 126 430 130V34H45V288Z"/>
+    <clipPath id="frost-mask"><use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#top-layer" href="#top-layer"/></clipPath>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="5"/>
+    </filter>
+  </defs>
+  <rect id="background" x="9.9" y="7" width="492.2" height="498" rx="119" fill="url(#graphite)"/>
+  <g transform="translate(259 256) scale(0.95) translate(-247 -255.25)"><g id="frost" clip-path="url(#silhouette)">
+    <g id="inner-surface">
+      <rect width="512" height="512" fill="url(#blue)"/>
+      <rect width="512" height="512" fill="url(#cyan-edge)"/>
+      <rect width="512" height="512" fill="url(#lilac)"/>
+      <rect width="512" height="512" fill="url(#left-glow)"/>
+      <path filter="url(#soft)" d="M75 205C93 272 168 301 208 335L332 436C206 447 103 392 67 279Z" fill="url(#swirl)"/>
+      <path d="M76 208C103 277 138 280 197 329" stroke="#4fb6ff" stroke-width="1.2" opacity=".13" fill="none"/>
+    </g>
+    <g id="lower-plane">
+      <path d="M164.6 267C171.5 344 247 458 334 431C367 417 409 386 433 361L429 297H169Z" fill="url(#ribbon)"/>
+      <path d="M164.6 267C171.5 344 247 458 334 431C367 417 409 386 433 361L429 297H169Z" fill="url(#tip)"/>
+      <path d="M164.6 267C171.5 344 247 458 334 431C367 417 409 386 433 361" stroke="url(#edge)" stroke-width="1.5" opacity=".32" fill="none"/>
+    </g>
+    <g id="upper-plane" clip-path="url(#frost-mask)">
+      <rect width="512" height="300" fill="url(#glacial)"/>
+      <rect width="512" height="300" fill="url(#teal)"/>
+      <rect width="512" height="300" fill="url(#frost-edge)"/>
+    </g>
+    <g id="soft-highlights" fill="none" xmlns:xlink="http://www.w3.org/1999/xlink">
+      <use xlink:href="#top-layer" stroke="#80e9ff" stroke-width="9" opacity=".28" filter="url(#soft)"/>
+      <use xlink:href="#top-layer" stroke="#8bebff" stroke-width="1.4" opacity=".7"/>
+      <use xlink:href="#letter" stroke="url(#edge)" stroke-width="9" filter="url(#soft)" opacity=".17"/>
+      <use xlink:href="#letter" stroke="url(#edge)" stroke-width="1.9" opacity=".44"/>
+    </g>
+  </g>
+</g></svg>

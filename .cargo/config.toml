@@ -1,0 +1,3 @@
+[env]
+# Match the minimum supported by Scintilla Cocoa and Codit.app.
+MACOSX_DEPLOYMENT_TARGET = "12.0"

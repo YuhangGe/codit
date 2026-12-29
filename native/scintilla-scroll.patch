@@ -1,0 +1,72 @@
+--- a/cocoa/ScintillaView.mm
++++ b/cocoa/ScintillaView.mm
+@@ -771,20 +771,13 @@
+ //--------------------------------------------------------------------------------------------------
+ 
+ /**
+- * Ensure scrolling is aligned to whole lines instead of starting part-way through a line
++ * Let AppKit scroll vertically in pixels, keeping horizontal text alignment.
+  */
+ - (NSRect) adjustScroll: (NSRect) proposedVisibleRect {
+ 	if (!mOwner)
+ 		return proposedVisibleRect;
+ 	NSRect rc = proposedVisibleRect;
+-	// Snap to lines
+ 	NSRect contentRect = self.bounds;
+-	if ((rc.origin.y > 0) && (NSMaxY(rc) < contentRect.size.height)) {
+-		// Only snap for positions inside the document - allow outside
+-		// for overshoot.
+-		long lineHeight = mOwner.backend->WndProc(Message::TextHeight, 0, 0);
+-		rc.origin.y = std::round(rc.origin.y / lineHeight) * lineHeight;
+-	}
+ 	// Snap to whole points - on retina displays this avoids visual debris
+ 	// when scrolling horizontally.
+ 	if ((rc.origin.x > 0) && (NSMaxX(rc) < contentRect.size.width)) {
+--- a/cocoa/ScintillaCocoa.mm
++++ b/cocoa/ScintillaCocoa.mm
+@@ -2000,7 +2000,10 @@
+ 		}
+ 		scrollView.hasVerticalScroller = verticalScrollBarVisible;
+ 		scrollView.hasHorizontalScroller = showHorizontalScroll;
+-		SetVerticalScrollPos();
++		// Width tracking and resizing must not discard a partially visible line.
++		const CGFloat y = scrollView.contentView.bounds.origin.y;
++		if (static_cast<Sci::Line>(y / vs.lineHeight) != topLine)
++			SetVerticalScrollPos();
+ 		enteredSetScrollingSize = false;
+ 	}
+ 	[sciView setMarginWidth: vs.fixedColumnWidth];
+@@ -2721,7 +2724,7 @@
+ 					 WndProc(Message::PointXFromPosition, 0, layerFindIndicator.positionFind),
+ 					 WndProc(Message::PointYFromPosition, 0, layerFindIndicator.positionFind));
+ 		ptText.x = ptText.x - vs.fixedColumnWidth + xOffset;
+-		ptText.y += topLine * vs.lineHeight;
++		ptText.y += GetVisibleOriginInMain().y;
+ 		if (!layerFindIndicator.geometryFlipped) {
+ 			NSView *content = ContentView();
+ 			ptText.y = content.bounds.size.height - ptText.y;
+--- a/src/Editor.cxx
++++ b/src/Editor.cxx
+@@ -361,7 +361,12 @@
+ 	const PRectangle rcClient = GetTextRectangle();
+ 	RefreshStyleData();
+ 	AutoSurface surface(this);
+-	return view.LocationFromPosition(surface, *this, pos, topLine, vs, pe, rcClient);
++	Point pt = view.LocationFromPosition(surface, *this, pos, topLine, vs, pe, rcClient);
++	// On Cocoa the clip view can start part-way through the first line.
++	// Keep the caret and input method in sync with DocumentPointFromView.
++	if (HasMarginWindow())
++		pt.y -= GetVisibleOriginInMain().y - topLine * vs.lineHeight;
++	return pt;
+ }
+ 
+ Point Editor::LocationFromPosition(Sci::Position pos, PointEnd pe) {
+@@ -418,7 +423,7 @@
+ }
+ 
+ Sci::Line Editor::LineFromLocation(Point pt) const noexcept {
+-	return pcs->DocFromDisplay(static_cast<int>(pt.y) / vs.lineHeight + topLine);
++	return pcs->DocFromDisplay(static_cast<Sci::Line>(DocumentPointFromView(pt).y) / vs.lineHeight);
+ }
+ 
+ void Editor::SetTopLine(Sci::Line topLineNew) {

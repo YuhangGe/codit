@@ -315,10 +315,12 @@ static NSColor *rgb(int c) {
                 windowNumber:window.windowNumber context:nil characters:@"\x7f"
                 charactersIgnoringModifiers:@"\x7f" isARepeat:NO keyCode:51];
         };
-        auto deleteLine = [&](NSInteger pos, NSString *expected) {
+        auto deleteLine = [&](NSInteger pos, NSString *expected, bool direct = false) {
             NSString *before = current.view.string;
             editor.send(SCI_GOTOPOS, pos);
-            [NSApp sendEvent:backspace(NSEventModifierFlagCommand)];
+            NSEvent *event = backspace(NSEventModifierFlagCommand);
+            if (direct) [current.view.content keyDown:event];
+            else [NSApp sendEvent:event];
             CHECK([current.view.string isEqual:expected]);
             editor.send(SCI_UNDO);
             CHECK([current.view.string isEqual:before]);
@@ -327,6 +329,9 @@ static NSColor *rgb(int c) {
         deleteLine(1, @"two words\r\nlast");
         deleteLine(7, @"one\r\nlast");
         deleteLine(18, @"one\r\ntwo words");
+        // A physical Command-Backspace can reach Scintilla without invoking the menu.
+        deleteLine(14, @"one\r\nlast", true);
+        deleteLine(18, @"one\r\ntwo words", true);
         editor.send(SCI_GOTOPOS, 14);
         [current.view.content keyDown:backspace(NSEventModifierFlagOption)];
         CHECK([current.view.string isEqual:@"one\r\ntwo \r\nlast"]);

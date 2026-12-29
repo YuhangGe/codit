@@ -1,4 +1,5 @@
 #import <Cocoa/Cocoa.h>
+#import <Carbon/Carbon.h>
 #import "ScintillaView.h"
 #include "editor.h"
 #import "markdown.h"
@@ -225,7 +226,32 @@ static NSTextField *label(NSString *text) {
 }
 - (void)buildWithFolder:(NSString *)folder paths:(NSArray<NSString *> *)paths;
 - (void)showPath:(NSString *)path;
+- (void)deleteCurrentLine:(id)sender;
 - (BOOL)windowShouldClose:(NSWindow *)sender;
+@end
+
+@interface EditorContentView : SCIContentView
+@end
+
+@implementation EditorContentView
+- (void)keyDown:(NSEvent *)event {
+    // When AppKit skips the menu, Scintilla maps Command-Backspace to DelWordLeft.
+    const auto modifiers = NSEventModifierFlagCommand | NSEventModifierFlagOption |
+        NSEventModifierFlagShift | NSEventModifierFlagControl | NSEventModifierFlagFunction;
+    if (event.keyCode == kVK_Delete && (event.modifierFlags & modifiers) == NSEventModifierFlagCommand &&
+        !self.hasMarkedText) {
+        [NSApp sendAction:@selector(deleteCurrentLine:) to:self.window.windowController from:self];
+        return;
+    }
+    [super keyDown:event];
+}
+@end
+
+@interface EditorView : ScintillaView
+@end
+
+@implementation EditorView
++ (Class)contentViewClass { return EditorContentView.class; }
 @end
 
 @interface App : NSObject <NSApplicationDelegate>
@@ -764,7 +790,7 @@ static void cliResult(bool success, const char *message) {
     Tab *found = [self existing:path];
     if (found) { [self activate:found]; return; }
     Tab *t = [Tab new];
-    t.view = [[ScintillaView alloc] initWithFrame:NSMakeRect(0, 26, 600, 400)];
+    t.view = [[EditorView alloc] initWithFrame:NSMakeRect(0, 26, 600, 400)];
     t.view.scrollView.horizontalScrollElasticity = NSScrollElasticityNone;
     t.view.scrollView.verticalScrollElasticity = NSScrollElasticityNone;
     // Pixel scrolling can put the first line number above the ruler's top edge.

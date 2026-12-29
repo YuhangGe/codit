@@ -71,7 +71,7 @@ open build
 
 ### 编辑器滚动
 
-macOS 使用 AppKit 原生滚动和惯性，禁用上下回弹。构建时 `build.rs` 对临时副本应用 `native/scintilla-scroll.patch`，保留不足一行的纵向位移。排版缓存采用 `SC_CACHE_PAGE`。升级 Scintilla 后，检查滚动、行坐标、输入法定位，以及遇到更宽的行时画面能否保持原位。源码来源、校验值和升级步骤见 [原生依赖说明](vendor/README.md)。
+macOS 使用 AppKit 原生滚动和惯性，编辑区禁用横向和纵向回弹。构建时 `build.rs` 对临时副本应用 `native/scintilla-scroll.patch`，保留不足一行的纵向位移。排版缓存采用 `SC_CACHE_PAGE`。升级 Scintilla 后，检查滚动、行坐标、输入法定位，以及遇到更宽的行时画面能否保持原位。源码来源、校验值和升级步骤见 [原生依赖说明](vendor/README.md)。
 
 ## 图标方案
 
@@ -106,4 +106,4 @@ target/icons-venv/bin/python scripts/subset-icons.py
 
 README 中的体积按十进制 MB 计算。DMG 取镜像文件字节数，应用取镜像内 `Codit.app` 中所有普通文件的字节数之和。压缩后的大小在不同构建间可能略有变化。发布时按实际产物更新。
 
-0.1.0 的测试环境为 Apple M3、24 GB 内存、macOS 27.3.1。将 DMG 中的应用复制到本地，直接启动包内可执行文件，只传入 `src/cli.rs`（测试时为 11,877 字节）。预热一次后独立启动 5 次，每次从创建进程前计时，用 Core Graphics 约每 5 毫秒检查一次可见窗口，记录首个可见主窗口出现的时间。窗口出现 2 秒后用 `proc_pid_rusage` 读取 `ri_phys_footprint`。两项各取中位数。该测试不包括首次下载后的系统检查，也不衡量首帧完整绘制时间。
+1.0.0 的测试环境为 Apple M3、24 GB 内存、macOS 27.3.1。将 DMG 中的应用复制到本地，直接启动包内可执行文件，只传入 `src/cli.rs`（测试时为 10,825 字节）。预热一次后独立启动 5 次，每次从创建进程前计时，用 Core Graphics 约每 5 毫秒检查一次可见窗口，记录首个可见主窗口出现的时间。窗口出现 2 秒后用 `proc_pid_rusage` 读取 `ri_phys_footprint`。两项各取中位数。该测试不包括首次下载后的系统检查，也不衡量首帧完整绘制时间。

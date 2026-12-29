@@ -12,7 +12,7 @@ Scintilla 和 Lexilla 的上游源码随仓库放在 `vendor/`，版本、发布
 
 ## 编辑器滚动
 
-macOS 使用 AppKit 的原生滚动和惯性，禁用上下回弹。构建时 `build.rs` 在临时副本上应用 `native/scintilla-scroll.patch`，保留不足一行的纵向位移。升级 Scintilla 时检查补丁，并用 AppKit 测试验证滚动、行坐标、输入法定位和长行改变滚动范围时的行为。排版缓存采用 `SC_CACHE_PAGE`。
+macOS 使用 AppKit 的原生滚动和惯性，编辑区禁用横向和纵向回弹。构建时 `build.rs` 在临时副本上应用 `native/scintilla-scroll.patch`，保留不足一行的纵向位移。升级 Scintilla 时检查补丁，并用 AppKit 测试验证滚动、行坐标、输入法定位和长行改变滚动范围时的行为。排版缓存采用 `SC_CACHE_PAGE`。
 
 ## 检查与文档
 

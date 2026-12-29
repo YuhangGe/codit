@@ -731,7 +731,10 @@ static void cliResult(bool success, const char *message) {
     if (found) { [self activate:found]; return; }
     Tab *t = [Tab new];
     t.view = [[ScintillaView alloc] initWithFrame:NSMakeRect(0, 26, 600, 400)];
+    t.view.scrollView.horizontalScrollElasticity = NSScrollElasticityNone;
     t.view.scrollView.verticalScrollElasticity = NSScrollElasticityNone;
+    // Pixel scrolling can put the first line number above the ruler's top edge.
+    t.view.scrollView.verticalRulerView.clipsToBounds = YES;
     t->editor.view = (__bridge void *)t.view;
     switch (t->editor.file(path.UTF8String)) {
         case FileResult::Error: return;

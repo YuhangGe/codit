@@ -3,6 +3,7 @@
     #define CHECK(condition) if (!(condition)) { fprintf(stderr, "Failed: %s\n", #condition); exit(1); }
     CHECK(tree.numberOfRows == 4 && tabs.count == 1);
     CHECK([current.name isEqual:@"main.rs"]);
+    CHECK(current.view.scrollView.horizontalScrollElasticity == NSScrollElasticityNone);
     CHECK(current.view.scrollView.verticalScrollElasticity == NSScrollElasticityNone);
     CHECK(current->editor.send(SCI_GETFIRSTVISIBLELINE) == 0);
     CHECK(current->editor.send(SCI_GETSTYLEAT, 0) == 6); // SCE_RUST_WORD
@@ -40,10 +41,21 @@
         NSRect after = [content firstRectForCharacterRange:range actualRange:nullptr];
         CHECK(after.origin.y - before.origin.y == dy);
         NSInteger width = editor.send(SCI_GETSCROLLWIDTH);
-        editor.send(SCI_SETSCROLLWIDTH, width + 250);
+        editor.send(SCI_SETSCROLLWIDTH, width + (NSInteger)clip.bounds.size.width + 250);
         CHECK(clip.bounds.origin.y == dy);
+        editor.send(SCI_SETXOFFSET, 100);
+        CHECK(clip.bounds.origin.x == 100 && clip.bounds.origin.y == dy);
+        editor.send(SCI_SETXOFFSET, 0);
+        CHECK(clip.bounds.origin.x == 0 && clip.bounds.origin.y == dy);
         editor.send(SCI_SETSCROLLWIDTH, width);
+        // A nearly hidden line must not paint its number over the breadcrumbs.
+        CGFloat bottom = NSHeight(content.bounds) - NSHeight(clip.bounds);
+        [clip scrollToPoint:NSMakePoint(0, bottom - 3)];
+        CHECK(clip.bounds.origin.y == bottom - 3);
+        CHECK(current.view.scrollView.verticalRulerView.clipsToBounds);
+        [clip scrollToPoint:NSMakePoint(0, bottom)];
         [clip scrollToPoint:NSZeroPoint];
+        CHECK(editor.send(SCI_GETFIRSTVISIBLELINE) == 0);
     }
     // Inspect the same Scintilla styles used to draw the native editor.
     ScintillaView *scratch = [[ScintillaView alloc] initWithFrame:NSMakeRect(0, 0, 640, 480)];
@@ -195,6 +207,7 @@ let cstr = c"native";
     CHECK(tabs.count == 1 && current == first && !unsupported.page.superview);
     clickRow(1);
     CHECK(tabs.count == 2 && !current->editor.modified());
+    CHECK(current.view.scrollView.horizontalScrollElasticity == NSScrollElasticityNone);
     CHECK(current.view.scrollView.verticalScrollElasticity == NSScrollElasticityNone);
     CHECK(current->editor.send(SCI_GETSTYLEAT, 0) != 0);
     [self showPath:first.fileURL.path];

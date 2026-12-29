@@ -22,7 +22,7 @@ cat > "$contents/Info.plist" <<PLIST
     <key>CFBundleName</key><string>Codit</string>
     <key>CFBundleIconFile</key><string>Codit.icns</string>
     <key>CFBundleIdentifier</key><string>local.codit.editor</string>
-    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleVersion</key><string>$version</string>
     <key>CFBundleShortVersionString</key><string>$version</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>LSMinimumSystemVersion</key><string>$MACOSX_DEPLOYMENT_TARGET</string>
